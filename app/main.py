@@ -49,10 +49,15 @@ async def status():
         await db.ping()
         database = "ok"
     except Exception as exc:
-        database = f"error: {type(exc).__name__}"
+        detail = " ".join(str(exc).split())[:300]
+        secret = db.password_in_url()
+        if secret:
+            detail = detail.replace(secret, "***")
+        database = f"error: {type(exc).__name__}: {detail}"
     return {
         "missing": config.missing_settings(),
         "database": database,
+        "database_url_shape": db.url_shape() if database != "ok" else "ok",
         "gemini_models": ai.MODELS,
         "now_dhaka": reminders.now_dhaka().isoformat(timespec="seconds"),
     }

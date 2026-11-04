@@ -18,6 +18,36 @@ async def _connect() -> psycopg.AsyncConnection:
     )
 
 
+def password_in_url() -> str:
+    """The password part of DATABASE_URL (only used to hide it in error messages)."""
+    from urllib.parse import urlsplit
+
+    try:
+        return urlsplit(config.DATABASE_URL).password or ""
+    except ValueError:
+        return ""
+
+
+def url_shape() -> dict:
+    """Safe facts about DATABASE_URL for debugging (never the password itself)."""
+    from urllib.parse import urlsplit
+
+    url = config.DATABASE_URL
+    try:
+        parts = urlsplit(url)
+        return {
+            "scheme": parts.scheme,
+            "user": parts.username,
+            "host": parts.hostname,
+            "port": parts.port,
+            "database": parts.path.lstrip("/"),
+            "password_set": bool(parts.password),
+            "password_has_brackets": "[" in (parts.password or "") or "YOUR-PASSWORD" in url,
+        }
+    except ValueError as exc:
+        return {"parse_error": str(exc)}
+
+
 async def ping() -> bool:
     async with await _connect() as conn:
         await conn.execute("select 1")
