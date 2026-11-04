@@ -33,6 +33,8 @@ def url_shape() -> dict:
     from urllib.parse import urlsplit
 
     url = config.DATABASE_URL
+    if "[" in url or "]" in url or "YOUR-PASSWORD" in url:
+        return {"problem": "DATABASE_URL still contains [ ] or YOUR-PASSWORD. Put the real password there, without brackets."}
     try:
         parts = urlsplit(url)
         return {
