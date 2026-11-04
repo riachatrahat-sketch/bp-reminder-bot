@@ -9,9 +9,9 @@ import logging
 from collections import deque
 
 from fastapi import BackgroundTasks, FastAPI, Request, Response
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 
-from . import config, whatsapp
+from . import config, pages, whatsapp
 
 logging.basicConfig(
     level=logging.INFO,
@@ -26,10 +26,20 @@ app = FastAPI(title="BP Reminder Bot")
 _seen_ids: deque[str] = deque(maxlen=500)
 
 
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
 async def health():
     missing = config.missing_settings()
     return {"status": "ok" if not missing else "missing settings", "missing": missing}
+
+
+@app.get("/privacy", response_class=HTMLResponse)
+async def privacy():
+    return pages.PRIVACY_HTML
+
+
+@app.get("/data-deletion", response_class=HTMLResponse)
+async def data_deletion():
+    return pages.DATA_DELETION_HTML
 
 
 @app.get("/webhook")
