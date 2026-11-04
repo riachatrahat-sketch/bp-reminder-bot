@@ -91,6 +91,12 @@ def extract_messages(payload: dict) -> list[dict]:
     for entry in payload.get("entry", []):
         for change in entry.get("changes", []):
             value = change.get("value", {})
+            names = {
+                c.get("wa_id"): (c.get("profile") or {}).get("name")
+                for c in value.get("contacts", []) or []
+            }
             for msg in value.get("messages", []) or []:
+                msg = dict(msg)
+                msg["_name"] = names.get(msg.get("from"))
                 found.append(msg)
     return found

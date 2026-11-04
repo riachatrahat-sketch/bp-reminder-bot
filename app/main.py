@@ -1,17 +1,19 @@
-"""BP Reminder Bot - Phase 1: echo bot.
+"""BP Reminder Bot - Phase 2: text reminders.
 
-GET  /          health check (also used later by the cron ping)
+GET  /          health check (light; also used later by the cron ping)
+GET  /status    checks the database and shows which Gemini models are used
 GET  /webhook   Meta's one-time verification handshake
 POST /webhook   Meta sends every incoming WhatsApp message here
 """
 
 import logging
 from collections import deque
+from contextlib import asynccontextmanager
 
 from fastapi import BackgroundTasks, FastAPI, Request, Response
 from fastapi.responses import HTMLResponse, PlainTextResponse
 
-from . import config, pages, whatsapp
+from . import ai, config, db, pages, reminders, whatsapp
 
 logging.basicConfig(
     level=logging.INFO,
@@ -19,7 +21,16 @@ logging.basicConfig(
 )
 log = logging.getLogger("bot")
 
-app = FastAPI(title="BP Reminder Bot")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    try:
+        await ai.choose_models()
+    except Exception as exc:  # the bot still starts; it retries on the first message
+        log.error("Could not list Gemini models at startup: %s", exc)
+    yield
+
+
+app = FastAPI(title="BP Reminder Bot", lifespan=lifespan)
 
 # Meta may deliver the same message more than once. Remember recent IDs
 # so we never answer twice. (In memory is fine for Phase 1.)
@@ -30,6 +41,21 @@ _seen_ids: deque[str] = deque(maxlen=500)
 async def health():
     missing = config.missing_settings()
     return {"status": "ok" if not missing else "missing settings", "missing": missing}
+
+
+@app.get("/status")
+async def status():
+    try:
+        await db.ping()
+        database = "ok"
+    except Exception as exc:
+        database = f"error: {type(exc).__name__}"
+    return {
+        "missing": config.missing_settings(),
+        "database": database,
+        "gemini_models": ai.MODELS,
+        "now_dhaka": reminders.now_dhaka().isoformat(timespec="seconds"),
+    }
 
 
 @app.get("/privacy", response_class=HTMLResponse)
@@ -84,10 +110,22 @@ async def receive_webhook(request: Request, background: BackgroundTasks):
 async def handle_message(msg: dict) -> None:
     sender = msg.get("from", "")
     kind = msg.get("type")
+    try:
+        await db.touch_user(sender, msg.get("_name"))
+    except Exception:
+        log.exception("Could not save user %s", sender)
+        await whatsapp.send_text(sender, "দুঃখিত, এখন একটু সমস্যা হচ্ছে। একটু পরে আবার লিখুন।")
+        return
+
     if kind == "text":
         text = msg.get("text", {}).get("body", "")
         log.info("Text from %s: %r", sender, text)
-        await whatsapp.send_text(sender, text)
+        try:
+            reply = await reminders.handle_text(sender, text)
+        except Exception:
+            log.exception("Failed to handle text from %s", sender)
+            reply = "দুঃখিত, এখন একটু সমস্যা হচ্ছে। একটু পরে আবার লিখুন।"
+        await whatsapp.send_text(sender, reply)
     else:
         log.info("Message type %s from %s (not handled yet)", kind, sender)
         await whatsapp.send_text(

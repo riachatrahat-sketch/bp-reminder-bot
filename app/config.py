@@ -24,6 +24,15 @@ META_APP_SECRET = _get("META_APP_SECRET")
 # Graph API version shown in Meta's own example request.
 GRAPH_API_VERSION = _get("GRAPH_API_VERSION", "v25.0")
 
+# --- Database (Supabase -> Connect -> Session pooler -> URI, with the password) ---
+DATABASE_URL = _get("DATABASE_URL")
+
+# --- Google Gemini ---
+GEMINI_API_KEY = _get("GEMINI_API_KEY")
+# Optional. Leave empty to auto-pick the newest "flash-lite" models.
+# To force models: "gemini-x-flash-lite,gemini-y-flash-lite" (first = main, second = backup).
+GEMINI_MODEL = _get("GEMINI_MODEL")
+
 # --- Timezone ---
 APP_TIMEZONE = _get("APP_TIMEZONE", "Asia/Dhaka")
 
@@ -34,5 +43,7 @@ def missing_settings() -> list[str]:
         "WHATSAPP_TOKEN": WHATSAPP_TOKEN,
         "WHATSAPP_PHONE_NUMBER_ID": WHATSAPP_PHONE_NUMBER_ID,
         "WHATSAPP_VERIFY_TOKEN": WHATSAPP_VERIFY_TOKEN,
+        "DATABASE_URL": DATABASE_URL,
+        "GEMINI_API_KEY": GEMINI_API_KEY,
     }
     return [name for name, value in required.items() if not value]

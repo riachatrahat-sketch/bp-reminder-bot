@@ -8,8 +8,8 @@ BusinessPartner.Live-এর WhatsApp reminder bot (Remique-এর মতো)। 
 
 ## Phase
 - [x] Phase 0: Setup (Meta app, test number, token, Supabase, Gemini key, GitHub)
-- [ ] Phase 1: Echo bot (`app/main.py`)
-- [ ] Phase 2: লেখা থেকে reminder
+- [x] Phase 1: Echo bot
+- [x] Phase 2: লেখা থেকে reminder
 - [ ] Phase 3: Scheduler
 - [ ] Phase 4: Voice message
 - [ ] Phase 5: List / cancel / একসাথে একাধিক reminder
