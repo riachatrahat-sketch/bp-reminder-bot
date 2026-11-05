@@ -66,6 +66,31 @@ async def migrate() -> None:
         await conn.execute("alter table public.reminders add column if not exists last_error text")
         # When the one-time welcome message was sent (NULL = not yet).
         await conn.execute("alter table public.users add column if not exists welcomed_at timestamptz")
+        # Plan: free trial end and paid-until (both UTC). Access = either in the future.
+        await conn.execute("alter table public.users add column if not exists trial_ends_at timestamptz")
+        await conn.execute("alter table public.users add column if not exists paid_until timestamptz")
+        await conn.execute(
+            "update public.users set trial_ends_at = now() + %s where trial_ends_at is null",
+            (timedelta(days=config.TRIAL_DAYS),),
+        )
+        # Payment screenshots waiting for / after admin review.
+        await conn.execute(
+            """
+            create table if not exists public.payments (
+              id bigint generated always as identity primary key,
+              user_phone text not null references public.users(phone) on delete cascade,
+              amount_bdt integer not null,
+              image bytea,
+              image_mime text,
+              status text not null default 'pending'
+                check (status in ('pending', 'approved', 'rejected')),
+              created_at timestamptz not null default now(),
+              decided_at timestamptz,
+              decided_by text
+            )
+            """
+        )
+        await conn.execute("alter table public.payments enable row level security")
         # What the user tapped under a sent reminder: done / snooze_1h / tomorrow.
         await conn.execute("alter table public.reminders add column if not exists followup text")
         await conn.execute("alter table public.reminders add column if not exists followup_at timestamptz")
@@ -78,18 +103,20 @@ async def touch_user(phone: str, name: str | None) -> dict:
     async with await _connect() as conn:
         cur = await conn.execute(
             """
-            insert into public.users (phone, name, last_inbound_at)
-            values (%s, %s, now())
+            insert into public.users (phone, name, last_inbound_at, trial_ends_at)
+            values (%s, %s, now(), now() + %s)
             on conflict (phone) do update
               set last_inbound_at = now(),
-                  name = coalesce(excluded.name, public.users.name)
-            returning language, welcomed_at, name
+                  name = coalesce(excluded.name, public.users.name),
+                  trial_ends_at = coalesce(public.users.trial_ends_at, excluded.trial_ends_at)
+            returning phone, language, welcomed_at, name, trial_ends_at, paid_until
             """,
-            (phone, name),
+            (phone, name, timedelta(days=config.TRIAL_DAYS)),
         )
         row = await cur.fetchone() or {}
-        return {"language": row.get("language"), "welcomed": row.get("welcomed_at") is not None,
-                "name": row.get("name")}
+        return {"phone": phone, "language": row.get("language"),
+                "welcomed": row.get("welcomed_at") is not None, "name": row.get("name"),
+                "trial_ends_at": row.get("trial_ends_at"), "paid_until": row.get("paid_until")}
 
 
 async def mark_welcomed(phone: str) -> None:
@@ -259,3 +286,72 @@ async def record_followup(reminder_id: int, phone: str, action: str) -> dict | N
             (action, reminder_id, phone),
         )
         return await cur.fetchone()
+
+
+# --- Payments (bKash screenshot, approved by an admin) ---
+
+async def create_payment(phone: str, amount: int, image: bytes, mime: str) -> int:
+    async with await _connect() as conn:
+        cur = await conn.execute(
+            """
+            insert into public.payments (user_phone, amount_bdt, image, image_mime)
+            values (%s, %s, %s, %s) returning id
+            """,
+            (phone, amount, image, mime),
+        )
+        return int((await cur.fetchone())["id"])
+
+
+async def get_payment(payment_id: int) -> dict | None:
+    async with await _connect() as conn:
+        cur = await conn.execute(
+            """
+            select p.id, p.user_phone, p.amount_bdt, p.image, p.image_mime, p.status,
+                   p.created_at, u.name, u.language
+              from public.payments p join public.users u on u.phone = p.user_phone
+             where p.id = %s
+            """,
+            (payment_id,),
+        )
+        return await cur.fetchone()
+
+
+async def pending_payment_ids(limit: int = 10) -> list[int]:
+    async with await _connect() as conn:
+        cur = await conn.execute(
+            "select id from public.payments where status = 'pending' order by id limit %s", (limit,)
+        )
+        return [r["id"] for r in await cur.fetchall()]
+
+
+async def decide_payment(payment_id: int, approve: bool, admin_phone: str, plan_days: int) -> dict | None:
+    """pending -> approved/rejected, only once (a second tap returns None).
+    Approving adds plan_days to the user's plan (from today, or from the
+    current end date if they renew early)."""
+    async with await _connect() as conn:
+        async with conn.transaction():
+            cur = await conn.execute(
+                """
+                update public.payments
+                   set status = %s, decided_at = now(), decided_by = %s
+                 where id = %s and status = 'pending'
+                returning user_phone
+                """,
+                ("approved" if approve else "rejected", admin_phone, payment_id),
+            )
+            row = await cur.fetchone()
+            if row is None:
+                return None
+            paid_until = None
+            if approve:
+                cur = await conn.execute(
+                    """
+                    update public.users
+                       set paid_until = greatest(coalesce(paid_until, now()), now()) + %s
+                     where phone = %s
+                    returning paid_until
+                    """,
+                    (timedelta(days=plan_days), row["user_phone"]),
+                )
+                paid_until = (await cur.fetchone())["paid_until"]
+            return {"user_phone": row["user_phone"], "paid_until": paid_until}

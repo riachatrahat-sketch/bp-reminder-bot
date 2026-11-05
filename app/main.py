@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager
 from fastapi import BackgroundTasks, FastAPI, Request, Response
 from fastapi.responses import HTMLResponse, PlainTextResponse
 
-from . import ai, config, db, pages, reminders, scheduler, whatsapp
+from . import ai, billing, config, db, pages, reminders, scheduler, whatsapp
 
 logging.basicConfig(
     level=logging.INFO,
@@ -144,6 +144,12 @@ async def admin_meta(key: str = "", fix: int = 0):
     return result
 
 
+@app.get("/start", response_class=HTMLResponse)
+async def start_page():
+    """Public landing page with the "Start free on WhatsApp" button."""
+    return pages.landing_html()
+
+
 @app.get("/privacy", response_class=HTMLResponse)
 async def privacy():
     return pages.PRIVACY_HTML
@@ -207,8 +213,11 @@ async def handle_message(msg: dict) -> None:
 
     just_welcomed = False
     if not user["welcomed"]:
-        # First message ever from this number: greet by WhatsApp profile name.
-        result = await whatsapp.send_text(sender, reminders.welcome(lang, user["name"]))
+        # First message ever from this number: greet by WhatsApp profile name
+        # and say that the free trial has started.
+        welcome = reminders.welcome(lang, user["name"])
+        note = billing.trial_note(user, lang)
+        result = await whatsapp.send_text(sender, welcome + ("\n\n" + note if note else ""))
         if result.ok:
             just_welcomed = True
             try:
@@ -216,39 +225,69 @@ async def handle_message(msg: dict) -> None:
             except Exception:
                 log.exception("Could not mark %s as welcomed", sender)
 
-    if kind == "text":
-        text = msg.get("text", {}).get("body", "")
-        log.info("Text from %s: %r", sender, text)
-        await _reply_to_text(sender, text, lang, just_welcomed)
-    elif kind == "audio":
-        await _handle_voice(sender, msg.get("audio", {}) or {}, lang, just_welcomed)
-    elif kind == "interactive" and (msg.get("interactive") or {}).get("type") == "button_reply":
-        button = msg["interactive"].get("button_reply") or {}
-        log.info("Button from %s: %s", sender, button.get("id"))
-        try:
-            reply = await reminders.handle_button(sender, button.get("id", ""), lang)
-        except Exception:
-            log.exception("Failed to handle button from %s", sender)
-            reply = reminders.t(lang, "sorry")
-        await whatsapp.send_text(sender, reply or reminders.t(lang, "help"))
+    try:
+        if kind == "text":
+            text = msg.get("text", {}).get("body", "")
+            log.info("Text from %s: %r", sender, text)
+            command_reply = await billing.handle_command(user, text, lang)
+            if command_reply is not None:
+                if command_reply:
+                    await whatsapp.send_text(sender, command_reply)
+                return
+            await _reply_to_text(user, text, lang, just_welcomed)
+        elif kind == "audio":
+            if not billing.can_create(user):
+                await whatsapp.send_text(sender, billing.blocked_message(user, lang))
+                return
+            await _handle_voice(user, msg.get("audio", {}) or {}, lang, just_welcomed)
+        elif kind == "image":
+            await whatsapp.send_text(
+                sender, await billing.handle_screenshot(user, msg.get("image", {}) or {}, lang)
+            )
+        elif kind == "interactive" and (msg.get("interactive") or {}).get("type") == "button_reply":
+            button_id = (msg["interactive"].get("button_reply") or {}).get("id", "")
+            log.info("Button from %s: %s", sender, button_id)
+            await _handle_button(user, button_id, lang)
+        else:
+            log.info("Message type %s from %s (not handled)", kind, sender)
+            await whatsapp.send_text(sender, reminders.t(lang, "unsupported"))
+    except Exception:
+        log.exception("Failed to handle %s message from %s", kind, sender)
+        await whatsapp.send_text(sender, reminders.t(lang, "sorry"))
+
+
+async def _handle_button(user: dict, button_id: str, lang: str) -> None:
+    sender = user["phone"]
+    if button_id.startswith("pay:"):
+        reply = await billing.handle_admin_button(sender, button_id, lang)
+    elif button_id.startswith("fu:") and not button_id.startswith("fu:done:") and not billing.can_create(user):
+        # Snoozing creates a new reminder, so it needs an active trial/plan.
+        reply = billing.blocked_message(user, lang)
     else:
-        log.info("Message type %s from %s (not handled)", kind, sender)
-        await whatsapp.send_text(sender, reminders.t(lang, "unsupported"))
+        reply = await reminders.handle_button(sender, button_id, lang)
+    await whatsapp.send_text(sender, reply or reminders.t(lang, "help"))
 
 
-async def _reply_to_text(sender: str, text: str, lang: str, just_welcomed: bool = False) -> None:
+async def _reply_to_text(user: dict, text: str, lang: str, just_welcomed: bool = False) -> None:
+    sender = user["phone"]
+    if not billing.can_create(user):
+        await whatsapp.send_text(sender, billing.blocked_message(user, lang))
+        return
     try:
         reply = await reminders.handle_text(sender, text, lang, just_welcomed)
     except Exception:
         log.exception("Failed to handle text from %s", sender)
         reply = reminders.t(lang, "sorry")
+    if reply and reply.startswith("✅"):
+        reply += billing.ends_soon_note(user, lang)
     if reply:
         await whatsapp.send_text(sender, reply)
 
 
-async def _handle_voice(sender: str, audio: dict, lang: str, just_welcomed: bool = False) -> None:
+async def _handle_voice(user: dict, audio: dict, lang: str, just_welcomed: bool = False) -> None:
     """Phase 4: voice note -> download from Meta -> Gemini transcript ->
     show the transcript to the user -> same flow as a text message."""
+    sender = user["phone"]
     media_id = audio.get("id", "")
     log.info("Voice from %s (media %s, %s)", sender, media_id, audio.get("mime_type"))
     try:
@@ -273,4 +312,4 @@ async def _handle_voice(sender: str, audio: dict, lang: str, just_welcomed: bool
 
     # Echo first, so the user can see what was understood before it is saved.
     await whatsapp.send_text(sender, reminders.t(lang, "voice_heard", text=transcript))
-    await _reply_to_text(sender, transcript, lang, just_welcomed)
+    await _reply_to_text(user, transcript, lang, just_welcomed)

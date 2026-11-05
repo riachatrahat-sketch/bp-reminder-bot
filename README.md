@@ -28,3 +28,12 @@ BusinessPartner.Live-এর WhatsApp reminder bot (Remique-এর মতো)। 
 - কোনো নম্বরের জন্য বাংলা চালু করতে (শুধু আমাদের দিক থেকে):
   `/admin/language?key=<WHATSAPP_VERIFY_TOKEN>&phone=8801XXXXXXXXX&lang=bn`
 - আবার English: `lang=en`। Default-এ ফেরত: `lang=default`।
+
+## Self onboarding + payment
+- Landing page: `/start` → "Start free on WhatsApp" (wa.me link, "Hi")
+- প্রথম message: নাম ধরে welcome + ৩ দিনের free trial
+- Trial শেষে নতুন reminder বন্ধ, payment-এর নিয়ম দেখায় (আগের reminder ঠিকই যায়)
+- User: `pay` → bKash Send Money ৳190 → screenshot পাঠায়
+- Admin (`ADMIN_PHONES`): screenshot + Approve / Reject button। Approve → ৩০ দিন Pro
+- Commands: `pay`, `status`, admin: `pending`
+- Settings: `PRICE_BDT`, `PLAN_DAYS`, `TRIAL_DAYS`, `BKASH_NUMBER`, `BKASH_METHOD`, `ADMIN_PHONES`, `PUBLIC_WHATSAPP_NUMBER`

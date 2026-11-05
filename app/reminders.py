@@ -48,7 +48,8 @@ TEXTS = {
         "help": ("I keep reminders for you 🙂 Send a text or a voice message, e.g.\n"
                  "• \"remind me in 2 hours to call mom\"\n"
                  "• \"kal shokal 8tay exam\"\n"
-                 "• \"Tuition Media র reminder দিবা দুই ঘণ্টা পরে\""),
+                 "• \"Tuition Media র reminder দিবা দুই ঘণ্টা পরে\"\n\n"
+                 "Type *status* to see your plan, *pay* to subscribe."),
         "welcome": ("Hi {name}! 👋 Welcome to *{bot}* by BusinessPartner.Live.\n\n"
                     "I'm your WhatsApp reminder assistant. Tell me what to remember and when, "
                     "by text or voice, and I'll message you at the right time. ⏰\n\n"
@@ -70,12 +71,13 @@ TEXTS = {
         "voice_empty": "🎤 Sorry, I couldn't hear any words in that voice message. Please try again or type it.",
         "voice_failed": "🎤 Sorry, I couldn't process that voice message. Please try again or type it.",
         "voice_too_long": "🎤 That voice message is too long. Please keep it short (under a minute).",
-        "unsupported": "I understand text and voice messages only, for now.",
+        "unsupported": "I understand text and voice messages (and payment screenshots), for now.",
     },
     "bn": {
         "help": ("আমি আপনার রিমাইন্ডার রাখি 🙂 লিখে বা voice message-এ বলুন, যেমন:\n"
                  "• \"কাল সকাল ৮টায় exam\"\n"
-                 "• \"২ ঘণ্টা পরে আম্মুকে ফোন\""),
+                 "• \"২ ঘণ্টা পরে আম্মুকে ফোন\"\n\n"
+                 "আপনার plan দেখতে *status*, subscribe করতে *pay* লিখুন।"),
         "welcome": ("হাই {name}! 👋 *{bot}*-এ স্বাগতম, BusinessPartner.Live-এর পক্ষ থেকে।\n\n"
                     "আমি আপনার WhatsApp রিমাইন্ডার সহকারী। কী মনে রাখতে হবে আর কখন, লিখে বা voice-এ "
                     "বলুন, ঠিক সময়ে আমি মনে করিয়ে দেব। ⏰\n\n"
@@ -97,7 +99,7 @@ TEXTS = {
         "voice_empty": "🎤 দুঃখিত, voice message-এ কোনো কথা বুঝতে পারিনি। আবার বলুন বা লিখে পাঠান।",
         "voice_failed": "🎤 দুঃখিত, voice message-টা প্রসেস করতে পারিনি। আবার বলুন বা লিখে পাঠান।",
         "voice_too_long": "🎤 Voice message-টা অনেক লম্বা। এক মিনিটের কম রাখুন।",
-        "unsupported": "এখন শুধু লেখা আর voice message বুঝি।",
+        "unsupported": "এখন লেখা, voice message আর payment screenshot বুঝি।",
     },
 }
 

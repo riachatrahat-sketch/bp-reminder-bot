@@ -77,7 +77,8 @@ async def send_text(to: str, body: str) -> SendResult:
     return await _post(payload)
 
 
-async def send_buttons(to: str, body: str, buttons: list[tuple[str, str]]) -> SendResult:
+async def send_buttons(to: str, body: str, buttons: list[tuple[str, str]],
+                       image_id: str | None = None) -> SendResult:
     """Interactive reply buttons (free-form, so only inside the 24-hour window).
     Max 3 buttons, title max 20 chars, id max 256 chars, body max 1024 chars.
     Docs: https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/interactive-reply-buttons-messages
@@ -90,6 +91,7 @@ async def send_buttons(to: str, body: str, buttons: list[tuple[str, str]]) -> Se
         "type": "interactive",
         "interactive": {
             "type": "button",
+            **({"header": {"type": "image", "image": {"id": image_id}}} if image_id else {}),
             "body": {"text": body[:1024]},
             "action": {
                 "buttons": [
@@ -104,6 +106,30 @@ async def send_buttons(to: str, body: str, buttons: list[tuple[str, str]]) -> Se
 
 class MediaError(Exception):
     pass
+
+
+async def upload_media(data: bytes, mime_type: str, filename: str = "screenshot") -> str | None:
+    """POST /<PHONE_NUMBER_ID>/media (multipart: messaging_product, file, type).
+    Returns the new media id (valid 30 days), or None. Images: JPEG/PNG, max 5 MB."""
+    mime = (mime_type or "image/jpeg").split(";")[0].strip()
+    ext = "png" if mime == "image/png" else "jpg"
+    url = (f"https://graph.facebook.com/{config.GRAPH_API_VERSION}/"
+           f"{config.WHATSAPP_PHONE_NUMBER_ID}/media")
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=10)) as client:
+            resp = await client.post(
+                url,
+                headers={"Authorization": f"Bearer {config.WHATSAPP_TOKEN}"},
+                data={"messaging_product": "whatsapp", "type": mime},
+                files={"file": (f"{filename}.{ext}", data, mime)},
+            )
+    except httpx.HTTPError as exc:
+        log.error("Media upload failed (network): %s", type(exc).__name__)
+        return None
+    if resp.status_code >= 400:
+        log.error("Media upload failed (%s): %s", resp.status_code, resp.text[:300])
+        return None
+    return resp.json().get("id")
 
 
 async def download_media(media_id: str, max_bytes: int) -> tuple[bytes, str]:

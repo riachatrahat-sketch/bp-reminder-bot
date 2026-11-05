@@ -47,6 +47,18 @@ BOT_LANGUAGE = _get("BOT_LANGUAGE", "en") if _get("BOT_LANGUAGE", "en") in ("en"
 # Name the bot uses for itself in the welcome message.
 BOT_NAME = _get("BOT_NAME", "BP Reminder")
 
+# --- Plan & payment (manual bKash, screenshot approved by an admin) ---
+PRICE_BDT = int(_get("PRICE_BDT", "190"))
+PLAN_DAYS = int(_get("PLAN_DAYS", "30"))
+TRIAL_DAYS = int(_get("TRIAL_DAYS", "3"))
+BKASH_NUMBER = _get("BKASH_NUMBER", "01604555494")
+BKASH_METHOD = _get("BKASH_METHOD", "Send Money")  # Personal number -> "Send Money"
+# Admin numbers (comma-separated, with country code). They receive payment
+# screenshots with Approve / Reject buttons and never need a plan themselves.
+ADMIN_PHONES = {p.strip().lstrip("+") for p in _get("ADMIN_PHONES", "8801604555494").split(",") if p.strip()}
+# The WhatsApp number people message (used for the "Start on WhatsApp" link).
+PUBLIC_WHATSAPP_NUMBER = _get("PUBLIC_WHATSAPP_NUMBER", "15551663947")
+
 # Voice notes bigger than this are not downloaded (WhatsApp voice notes are tiny;
 # a 1-minute note is roughly 100-200 KB).
 MAX_AUDIO_BYTES = 5 * 1024 * 1024
