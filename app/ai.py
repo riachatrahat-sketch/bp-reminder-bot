@@ -26,6 +26,11 @@ class AIError(Exception):
     pass
 
 
+def _auth() -> dict:
+    # The key goes in a header, never in the URL (URLs end up in logs).
+    return {"x-goog-api-key": config.GEMINI_API_KEY}
+
+
 async def choose_models() -> list[str]:
     """Pick which Gemini models to use.
 
@@ -42,10 +47,10 @@ async def choose_models() -> list[str]:
     token = ""
     async with httpx.AsyncClient(timeout=20) as client:
         for _ in range(10):  # follow pagination, but never loop forever
-            params = {"key": config.GEMINI_API_KEY, "pageSize": 1000}
+            params = {"pageSize": 1000}
             if token:
                 params["pageToken"] = token
-            resp = await client.get(f"{BASE}/models", params=params)
+            resp = await client.get(f"{BASE}/models", params=params, headers=_auth())
             resp.raise_for_status()
             data = resp.json()
             for m in data.get("models", []):
@@ -121,7 +126,7 @@ async def _generate(model: str, system: str, user_text: str) -> str:
     async with httpx.AsyncClient(timeout=30) as client:
         resp = await client.post(
             f"{BASE}/models/{model}:generateContent",
-            params={"key": config.GEMINI_API_KEY},
+            headers=_auth(),
             json=body,
         )
     if resp.status_code == 429:

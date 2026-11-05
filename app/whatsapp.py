@@ -100,3 +100,35 @@ def extract_messages(payload: dict) -> list[dict]:
                 msg["_name"] = names.get(msg.get("from"))
                 found.append(msg)
     return found
+
+
+def summarize(payload: dict) -> str:
+    """Short, safe description of a webhook call for the logs."""
+    out = []
+    for entry in payload.get("entry", []):
+        for change in entry.get("changes", []):
+            value = change.get("value", {})
+            n_msg = len(value.get("messages", []) or [])
+            statuses = [s.get("status") for s in value.get("statuses", []) or []]
+            out.append(f"field={change.get('field')} messages={n_msg} statuses={statuses}")
+    return "; ".join(out) or "empty"
+
+
+def _waba_url() -> str:
+    return (f"https://graph.facebook.com/{config.GRAPH_API_VERSION}/"
+            f"{config.WHATSAPP_WABA_ID}/subscribed_apps")
+
+
+async def list_subscribed_apps() -> dict:
+    """GET /<WABA_ID>/subscribed_apps - which apps receive this WABA's webhooks.
+    Docs: https://developers.facebook.com/documentation/business-messaging/whatsapp/solution-providers/manage-webhooks"""
+    async with httpx.AsyncClient(timeout=20) as client:
+        resp = await client.get(_waba_url(), headers=_headers())
+    return {"http_status": resp.status_code, "body": resp.json()}
+
+
+async def subscribe_app_to_waba() -> dict:
+    """POST /<WABA_ID>/subscribed_apps - subscribe our app to the WABA's webhooks."""
+    async with httpx.AsyncClient(timeout=20) as client:
+        resp = await client.post(_waba_url(), headers=_headers())
+    return {"http_status": resp.status_code, "body": resp.json()}

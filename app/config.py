@@ -18,6 +18,8 @@ WHATSAPP_TOKEN = _get("WHATSAPP_TOKEN")
 WHATSAPP_PHONE_NUMBER_ID = _get("WHATSAPP_PHONE_NUMBER_ID")
 # Any random string YOU choose. Typed again in Meta's webhook settings.
 WHATSAPP_VERIFY_TOKEN = _get("WHATSAPP_VERIFY_TOKEN")
+# WhatsApp Business Account ID (API Setup page). Not a secret.
+WHATSAPP_WABA_ID = _get("WHATSAPP_WABA_ID", "1996787437947154")
 # App secret (App settings -> Basic). Used to check that webhook calls
 # really come from Meta. Optional in Phase 1, recommended later.
 META_APP_SECRET = _get("META_APP_SECRET")

@@ -20,6 +20,9 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
 log = logging.getLogger("bot")
+# httpx logs every request URL at INFO level; keep it quiet so nothing secret
+# can ever appear in the logs.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -63,6 +66,19 @@ async def status():
     }
 
 
+@app.get("/admin/meta")
+async def admin_meta(key: str = "", fix: int = 0):
+    """Check (and with fix=1, create) the WABA -> app webhook subscription.
+    Protected with WHATSAPP_VERIFY_TOKEN: /admin/meta?key=<verify token>"""
+    if not config.WHATSAPP_VERIFY_TOKEN or key != config.WHATSAPP_VERIFY_TOKEN:
+        return Response(status_code=403)
+    result = {"waba_id": config.WHATSAPP_WABA_ID}
+    if fix:
+        result["subscribe"] = await whatsapp.subscribe_app_to_waba()
+    result["subscribed_apps"] = await whatsapp.list_subscribed_apps()
+    return result
+
+
 @app.get("/privacy", response_class=HTMLResponse)
 async def privacy():
     return pages.PRIVACY_HTML
@@ -101,6 +117,7 @@ async def receive_webhook(request: Request, background: BackgroundTasks):
     except Exception:
         return Response(status_code=400)
 
+    log.info("Webhook call: %s", whatsapp.summarize(payload))
     for msg in whatsapp.extract_messages(payload):
         msg_id = msg.get("id", "")
         if msg_id in _seen_ids:
