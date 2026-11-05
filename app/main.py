@@ -221,7 +221,7 @@ async def admin_user_language(request: Request, phone: str):
     lang = admin.form(await request.body()).get("lang", "")
     if lang not in ("en", "bn"):
         return Response(status_code=400)
-    await db.set_language("".join(ch for ch in phone if ch.isdigit()), lang)
+    await db.set_language(phone.strip().lstrip("+"), lang)
     return _to_admin("lang", "users")
 
 
@@ -284,6 +284,10 @@ async def receive_webhook(request: Request, background: BackgroundTasks):
 async def handle_message(msg: dict) -> None:
     sender = msg.get("from", "")
     kind = msg.get("type")
+    if not sender:
+        log.warning("Message %s has neither 'from' nor 'from_user_id'; keys=%s",
+                    msg.get("id"), sorted(msg.keys()))
+        return
     try:
         user = await db.touch_user(sender, msg.get("_name"))
         lang = reminders.reply_language(user["language"])

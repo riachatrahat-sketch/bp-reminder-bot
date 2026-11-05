@@ -62,12 +62,12 @@ TEXTS = {
                      "screenshot again. Questions: info@businesspartner.live"),
         # Admin side
         "admin_new": ("💳 *New payment #{id}*\n"
-                      "From: {name} (+{phone})\n"
+                      "From: {name} ({phone})\n"
                       "Expected: ৳{price} via bKash {method} to {number}\n\n"
                       "Check bKash for this payment, then tap a button."),
         "btn_approve": "✅ Approve",
         "btn_reject": "❌ Reject",
-        "admin_approved": "✅ Payment #{id} approved. +{phone} is Pro until {until}.",
+        "admin_approved": "✅ Payment #{id} approved. {phone} is Pro until {until}.",
         "admin_rejected": "❌ Payment #{id} rejected. The user was told to try again.",
         "admin_user_not_told": "\n⚠️ Could not message the user (more than 24 h since their last message). They'll see it when they type *status*.",
         "admin_already": "Payment #{id} was already handled.",
@@ -102,12 +102,12 @@ TEXTS = {
                      "টাকার পরিমাণ (৳{price}) আর নম্বর ({number}) মিলিয়ে screenshot আবার পাঠান। "
                      "প্রশ্ন থাকলে: info@businesspartner.live"),
         "admin_new": ("💳 *নতুন payment #{id}*\n"
-                      "পাঠিয়েছেন: {name} (+{phone})\n"
+                      "পাঠিয়েছেন: {name} ({phone})\n"
                       "আসার কথা: ৳{price}, bKash {method}, {number}-এ\n\n"
                       "bKash-এ মিলিয়ে দেখে button চাপুন।"),
         "btn_approve": "✅ Approve",
         "btn_reject": "❌ Reject",
-        "admin_approved": "✅ Payment #{id} approve হয়েছে। +{phone} এখন {until} পর্যন্ত Pro।",
+        "admin_approved": "✅ Payment #{id} approve হয়েছে। {phone} এখন {until} পর্যন্ত Pro।",
         "admin_rejected": "❌ Payment #{id} reject হয়েছে। User-কে আবার পাঠাতে বলা হয়েছে।",
         "admin_user_not_told": "\n⚠️ User-কে message পাঠানো যায়নি (শেষ message ২৪ ঘণ্টার বেশি আগে)। *status* লিখলে সে দেখতে পাবে।",
         "admin_already": "Payment #{id} আগেই handle করা হয়েছে।",
@@ -234,7 +234,7 @@ async def notify_admin(payment_id: int, only: str | None = None) -> None:
         admin_user = await db.get_user(admin)
         lang = reminders.reply_language(admin_user["language"] if admin_user else None)
         body = t(lang, "admin_new", id=payment_id, name=p["name"] or "Unknown",
-                 phone=p["user_phone"], price=p["amount_bdt"])
+                 phone=whatsapp.display(p["user_phone"]), price=p["amount_bdt"])
         buttons = [(f"pay:approve:{payment_id}", t(lang, "btn_approve")),
                    (f"pay:reject:{payment_id}", t(lang, "btn_reject"))]
         result = await whatsapp.send_buttons(admin, body, buttons, image_id=media_id)
@@ -255,7 +255,7 @@ async def handle_admin_button(admin_phone: str, button_id: str, lang: str) -> st
     if result is None:
         return t(lang, "admin_already", id=payment_id)
     if approve:
-        reply = t(lang, "admin_approved", id=payment_id, phone=result["user_phone"],
+        reply = t(lang, "admin_approved", id=payment_id, phone=whatsapp.display(result["user_phone"]),
                   until=reminders.format_time(result["paid_until"], lang))
     else:
         reply = t(lang, "admin_rejected", id=payment_id)

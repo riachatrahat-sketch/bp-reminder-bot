@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from html import escape
 from urllib.parse import parse_qs
 
-from . import billing, config, db, reminders
+from . import billing, config, db, reminders, whatsapp
 
 COOKIE = "bp_admin"
 SESSION_SECONDS = 12 * 3600
@@ -140,7 +140,7 @@ def _t(dt: datetime | None) -> str:
 def _by(who: str | None) -> str:
     if not who:
         return "–"
-    return "Dashboard" if who == "dashboard" else "WhatsApp +" + escape(who)
+    return "Dashboard" if who == "dashboard" else "WhatsApp " + escape(whatsapp.display(who))
 
 
 def _plan_tag(row: dict) -> str:
@@ -196,7 +196,7 @@ async def _payments_html() -> str:
 <a href="/admin/payments/{pid}/image" target="_blank"><img src="/admin/payments/{pid}/image" alt="Payment screenshot #{pid}"></a>
 <div><dl>
 <dt>Payment</dt><dd><b>#{pid}</b></dd>
-<dt>From</dt><dd>{escape(p["name"] or "Unknown")} · +{escape(p["user_phone"])}</dd>
+<dt>From</dt><dd>{escape(p["name"] or "Unknown")} · {escape(whatsapp.display(p["user_phone"]))}</dd>
 <dt>Sent</dt><dd>{_t(p["created_at"])}</dd>
 <dt>Expected</dt><dd>৳{p["amount_bdt"]} via bKash {escape(config.BKASH_METHOD)} to {escape(config.BKASH_NUMBER)}</dd>
 <dt>Current plan</dt><dd>{_plan_tag({"phone": p["user_phone"], "paid_until": p["paid_until"], "trial_ends_at": p["trial_ends_at"]})}</dd>
@@ -212,7 +212,7 @@ async def _payments_html() -> str:
     if not done:
         return out + '<div class="empty">No approved or rejected payments yet.</div>'
     rows = "".join(
-        f"<tr><td>#{p['id']}</td><td>{escape(p['name'] or '–')}<br><small>+{escape(p['user_phone'])}</small></td>"
+        f"<tr><td>#{p['id']}</td><td>{escape(p['name'] or '–')}<br><small>{escape(whatsapp.display(p['user_phone']))}</small></td>"
         f"<td>৳{p['amount_bdt']}</td><td><span class='tag t-{p['status']}'>{p['status'].title()}</span></td>"
         f"<td>{_t(p['decided_at'])}</td><td>{_by(p['decided_by'])}</td>"
         f"<td><a href='/admin/payments/{p['id']}/image' target='_blank'>View</a></td></tr>"
@@ -231,7 +231,7 @@ async def _users_html() -> str:
         lang = u["language"] or f"default ({config.BOT_LANGUAGE})"
         other = "bn" if reminders.reply_language(u["language"]) == "en" else "en"
         rows += (
-            f"<tr><td>{escape(u['name'] or '–')}<br><small>+{escape(u['phone'])}</small></td>"
+            f"<tr><td>{escape(u['name'] or '–')}<br><small>{escape(whatsapp.display(u['phone']))}</small></td>"
             f"<td>{_plan_tag(u)}</td><td>{u['reminders']}</td><td>{_t(u['last_inbound_at'])}</td>"
             f"<td>{escape(lang)} "
             f"<form class='inline' method='post' action='/admin/users/{escape(u['phone'])}/language'>"

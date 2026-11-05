@@ -70,7 +70,7 @@ async def send_text(to: str, body: str) -> SendResult:
     payload = {
         "messaging_product": "whatsapp",
         "recipient_type": "individual",
-        "to": to,
+        **_recipient(to),
         "type": "text",
         "text": {"preview_url": False, "body": body[:4096]},
     }
@@ -87,7 +87,7 @@ async def send_buttons(to: str, body: str, buttons: list[tuple[str, str]],
     payload = {
         "messaging_product": "whatsapp",
         "recipient_type": "individual",
-        "to": to,
+        **_recipient(to),
         "type": "interactive",
         "interactive": {
             "type": "button",
@@ -182,7 +182,7 @@ async def send_template(to: str, name: str, language: str, components: list | No
     payload = {
         "messaging_product": "whatsapp",
         "recipient_type": "individual",
-        "to": to,
+        **_recipient(to),
         "type": "template",
         "template": template,
     }
@@ -209,15 +209,38 @@ def extract_messages(payload: dict) -> list[dict]:
     for entry in payload.get("entry", []):
         for change in entry.get("changes", []):
             value = change.get("value", {})
-            names = {
-                c.get("wa_id"): (c.get("profile") or {}).get("name")
-                for c in value.get("contacts", []) or []
-            }
+            names = {}
+            for c in value.get("contacts", []) or []:
+                name = (c.get("profile") or {}).get("name")
+                for key in (c.get("wa_id"), c.get("user_id")):
+                    if key:
+                        names[key] = name
             for msg in value.get("messages", []) or []:
                 msg = dict(msg)
+                # Users who turned on a WhatsApp *username* may arrive without
+                # "from" (their phone number is hidden). Then "from_user_id" (a
+                # business-scoped user ID, BSUID, e.g. "BD.1234...") identifies them.
+                # Docs: https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids
+                if not msg.get("from") and msg.get("from_user_id"):
+                    msg["from"] = msg["from_user_id"]
+                    log.info("Message without phone number; using BSUID %s", msg["from"])
                 msg["_name"] = names.get(msg.get("from"))
                 found.append(msg)
     return found
+
+
+def is_phone(user_key: str) -> bool:
+    return user_key.isdigit()
+
+
+def display(user_key: str) -> str:
+    """+8801... for phone numbers, the BSUID as-is otherwise."""
+    return f"+{user_key}" if is_phone(user_key) else user_key
+
+
+def _recipient(to: str) -> dict:
+    """Phone numbers go in "to"; a BSUID must go in "recipient" (never in "to")."""
+    return {"to": to} if is_phone(to) else {"recipient": to}
 
 
 def summarize(payload: dict) -> str:
