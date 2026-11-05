@@ -62,6 +62,9 @@ ADMIN_PASSWORD = _get("ADMIN_PASSWORD")
 # Public address of this server (used for links in messages).
 PUBLIC_BASE_URL = _get("PUBLIC_BASE_URL", "https://bp-reminder-bot.onrender.com").rstrip("/")
 
+# Link shown when someone wants to buy (the BP Reminder page on the main website).
+SUBSCRIBE_URL = _get("SUBSCRIBE_URL", "https://businesspartner.live/bp-reminder/")
+
 # The WhatsApp number people message (used for the "Start on WhatsApp" link).
 PUBLIC_WHATSAPP_NUMBER = _get("PUBLIC_WHATSAPP_NUMBER", "15551663947")
 

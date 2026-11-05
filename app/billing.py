@@ -129,7 +129,7 @@ def t(lang: str, key: str, **kw) -> str:
     base = {
         "bot": config.BOT_NAME, "price": config.PRICE_BDT, "plan_days": config.PLAN_DAYS,
         "days": config.TRIAL_DAYS, "number": config.BKASH_NUMBER, "method": config.BKASH_METHOD,
-        "link": f"{config.PUBLIC_BASE_URL}/start#pricing",
+        "link": config.SUBSCRIBE_URL,
     }
     base.update(kw)
     return TEXTS.get(lang, TEXTS["en"])[key].format(**base)
