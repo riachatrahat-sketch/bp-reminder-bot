@@ -10,8 +10,8 @@ BusinessPartner.Live-এর WhatsApp reminder bot (Remique-এর মতো)। 
 - [x] Phase 0: Setup (Meta app, test number, token, Supabase, Gemini key, GitHub)
 - [x] Phase 1: Echo bot
 - [x] Phase 2: লেখা থেকে reminder
-- [ ] Phase 3: Scheduler
-- [ ] Phase 4: Voice message
+- [x] Phase 3: Scheduler (`/tick` প্রতি মিনিটে cron-job.org থেকে)
+- [x] Phase 4: Voice message
 - [ ] Phase 5: List / cancel / একসাথে একাধিক reminder
 - [ ] Phase 6: Hardening
 
@@ -21,3 +21,9 @@ BusinessPartner.Live-এর WhatsApp reminder bot (Remique-এর মতো)। 
 ## Render-এ চালানোর নিয়ম
 - Build command: `pip install -r requirements.txt`
 - Start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+
+## উত্তরের ভাষা
+- Default: English (`BOT_LANGUAGE=en`)। ব্যবহারকারী বাংলায় লিখলেও উত্তর English-এ যায়।
+- কোনো নম্বরের জন্য বাংলা চালু করতে (শুধু আমাদের দিক থেকে):
+  `/admin/language?key=<WHATSAPP_VERIFY_TOKEN>&phone=8801XXXXXXXXX&lang=bn`
+- আবার English: `lang=en`। Default-এ ফেরত: `lang=default`।

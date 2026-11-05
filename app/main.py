@@ -1,11 +1,14 @@
-"""BP Reminder Bot - Phase 2: text reminders.
+"""BP Reminder Bot - Phases 2-4: text + voice reminders, sent on time.
 
-GET  /          health check (light; also used later by the cron ping)
-GET  /status    checks the database and shows which Gemini models are used
-GET  /webhook   Meta's one-time verification handshake
-POST /webhook   Meta sends every incoming WhatsApp message here
+GET  /                health check (light)
+GET  /tick            sends due reminders; pinged every minute by cron-job.org
+GET  /status          database, Gemini models, scheduler state
+GET  /admin/language  set the reply language of one number (protected)
+GET  /webhook         Meta's one-time verification handshake
+POST /webhook         Meta sends every incoming WhatsApp message here
 """
 
+import asyncio
 import logging
 from collections import deque
 from contextlib import asynccontextmanager
@@ -13,7 +16,7 @@ from contextlib import asynccontextmanager
 from fastapi import BackgroundTasks, FastAPI, Request, Response
 from fastapi.responses import HTMLResponse, PlainTextResponse
 
-from . import ai, config, db, pages, reminders, whatsapp
+from . import ai, config, db, pages, reminders, scheduler, whatsapp
 
 logging.basicConfig(
     level=logging.INFO,
@@ -46,7 +49,13 @@ async def lifespan(_app: FastAPI):
         await ai.choose_models()
     except Exception as exc:  # the bot still starts; it retries on the first message
         log.error("Could not list Gemini models at startup: %s", exc)
+    try:
+        await db.migrate()
+    except Exception as exc:
+        log.error("Database migration failed: %s", exc)
+    task = asyncio.create_task(scheduler.loop())
     yield
+    task.cancel()
 
 
 app = FastAPI(title="BP Reminder Bot", lifespan=lifespan)
@@ -60,6 +69,13 @@ _seen_ids: deque[str] = deque(maxlen=500)
 async def health():
     missing = config.missing_settings()
     return {"status": "ok" if not missing else "missing settings", "missing": missing}
+
+
+@app.api_route("/tick", methods=["GET", "HEAD"])
+async def tick():
+    """Called every minute by an external cron (cron-job.org). Public on purpose:
+    it can only send reminders that are already due, so it needs no secret."""
+    return await scheduler.run_due()
 
 
 @app.get("/status")
@@ -78,8 +94,41 @@ async def status():
         "database": database,
         "database_url_shape": db.url_shape() if database != "ok" else "ok",
         "gemini_models": ai.MODELS,
+        "default_language": config.BOT_LANGUAGE,
+        "scheduler_last_run": scheduler.last_run,
+        "reminders": await _safe_counts(),
         "now_dhaka": reminders.now_dhaka().isoformat(timespec="seconds"),
     }
+
+
+async def _safe_counts():
+    try:
+        return await db.counts()
+    except Exception as exc:
+        return f"error: {type(exc).__name__}"
+
+
+@app.get("/admin/language")
+async def admin_language(key: str = "", phone: str = "", lang: str = ""):
+    """Set which language the bot uses for ONE number.
+      /admin/language?key=<verify token>&phone=8801XXXXXXXXX            -> show
+      /admin/language?key=<verify token>&phone=8801XXXXXXXXX&lang=bn    -> Bangla
+      /admin/language?key=<verify token>&phone=8801XXXXXXXXX&lang=en    -> English
+      /admin/language?key=<verify token>&phone=8801XXXXXXXXX&lang=default -> back to default
+    The user's own messages can never change this."""
+    if not config.WHATSAPP_VERIFY_TOKEN or key != config.WHATSAPP_VERIFY_TOKEN:
+        return Response(status_code=403)
+    digits = "".join(ch for ch in phone if ch.isdigit())
+    if len(digits) < 8:
+        return {"error": "phone must be the full number with country code, e.g. 8801XXXXXXXXX"}
+    if not lang:
+        user = await db.get_user(digits)
+        return {"user": user, "default_language": config.BOT_LANGUAGE,
+                "effective_language": reminders.reply_language(user["language"] if user else None)}
+    if lang not in ("en", "bn", "default"):
+        return {"error": "lang must be en, bn or default"}
+    user = await db.set_language(digits, None if lang == "default" else lang)
+    return {"user": user, "effective_language": reminders.reply_language(user["language"])}
 
 
 @app.get("/admin/meta")
@@ -149,23 +198,57 @@ async def handle_message(msg: dict) -> None:
     sender = msg.get("from", "")
     kind = msg.get("type")
     try:
-        await db.touch_user(sender, msg.get("_name"))
+        lang = reminders.reply_language(await db.touch_user(sender, msg.get("_name")))
     except Exception:
         log.exception("Could not save user %s", sender)
-        await whatsapp.send_text(sender, "দুঃখিত, এখন একটু সমস্যা হচ্ছে। একটু পরে আবার লিখুন।")
+        await whatsapp.send_text(sender, reminders.t(config.BOT_LANGUAGE, "sorry"))
         return
 
     if kind == "text":
         text = msg.get("text", {}).get("body", "")
         log.info("Text from %s: %r", sender, text)
-        try:
-            reply = await reminders.handle_text(sender, text)
-        except Exception:
-            log.exception("Failed to handle text from %s", sender)
-            reply = "দুঃখিত, এখন একটু সমস্যা হচ্ছে। একটু পরে আবার লিখুন।"
-        await whatsapp.send_text(sender, reply)
+        await _reply_to_text(sender, text, lang)
+    elif kind == "audio":
+        await _handle_voice(sender, msg.get("audio", {}) or {}, lang)
     else:
-        log.info("Message type %s from %s (not handled yet)", kind, sender)
-        await whatsapp.send_text(
-            sender, "এখন শুধু লেখা message বুঝি। Voice message পরে যোগ হবে।"
-        )
+        log.info("Message type %s from %s (not handled)", kind, sender)
+        await whatsapp.send_text(sender, reminders.t(lang, "unsupported"))
+
+
+async def _reply_to_text(sender: str, text: str, lang: str) -> None:
+    try:
+        reply = await reminders.handle_text(sender, text, lang)
+    except Exception:
+        log.exception("Failed to handle text from %s", sender)
+        reply = reminders.t(lang, "sorry")
+    await whatsapp.send_text(sender, reply)
+
+
+async def _handle_voice(sender: str, audio: dict, lang: str) -> None:
+    """Phase 4: voice note -> download from Meta -> Gemini transcript ->
+    show the transcript to the user -> same flow as a text message."""
+    media_id = audio.get("id", "")
+    log.info("Voice from %s (media %s, %s)", sender, media_id, audio.get("mime_type"))
+    try:
+        data, mime = await whatsapp.download_media(media_id, config.MAX_AUDIO_BYTES)
+    except whatsapp.MediaError as exc:
+        log.error("Voice download failed for %s: %s", sender, exc)
+        key = "voice_too_long" if str(exc).startswith("too_big") else "voice_failed"
+        await whatsapp.send_text(sender, reminders.t(lang, key))
+        return
+
+    try:
+        transcript = await ai.transcribe(data, mime)
+    except ai.AIError as exc:
+        log.error("Voice transcription failed for %s: %s", sender, exc)
+        await whatsapp.send_text(sender, reminders.t(lang, "voice_failed"))
+        return
+
+    log.info("Voice transcript from %s (%d bytes): %r", sender, len(data), transcript)
+    if not transcript:
+        await whatsapp.send_text(sender, reminders.t(lang, "voice_empty"))
+        return
+
+    # Echo first, so the user can see what was understood before it is saved.
+    await whatsapp.send_text(sender, reminders.t(lang, "voice_heard", text=transcript))
+    await _reply_to_text(sender, transcript, lang)

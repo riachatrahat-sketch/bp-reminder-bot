@@ -41,49 +41,66 @@ def format_time(dt_utc: datetime, language: str) -> str:
     return local.strftime("%a, %d %b %Y, %I:%M %p").replace(" 0", " ")
 
 
-HELP = {
-    "bn": "আমি আপনার reminder রাখি 🙂 যেমন লিখুন: \"কাল সকাল ৮টায় exam\" বা \"২ ঘণ্টা পরে ওষুধ খাওয়া\"।",
-    "banglish": "Ami apnar reminder rakhi 🙂 Jemon likhun: \"kal shokal 8tay exam\" ba \"2 ghonta pore medicine\".",
-    "en": "I keep reminders for you 🙂 Try: \"remind me tomorrow 8am exam\" or \"in 2 hours call mom\".",
-}
-SORRY = {
-    "bn": "দুঃখিত, এখন বুঝতে পারছি না। একটু পরে আবার লিখুন।",
-    "banglish": "Dukkhito, ekhon bujhte parchi na. Ektu pore abar likhun.",
-    "en": "Sorry, I can't understand that right now. Please try again in a moment.",
-}
-PAST = {
-    "bn": "এই সময়টা পার হয়ে গেছে। ভবিষ্যতের কোন সময়ে মনে করাব?",
-    "banglish": "Ei shomoy ta par hoye geche. Kokhon mone korabo?",
-    "en": "That time has already passed. When should I remind you?",
+# Every user-facing text, in the two reply languages. Default is English
+# (config.BOT_LANGUAGE); Bangla only for numbers switched from our side.
+TEXTS = {
+    "en": {
+        "help": ("I keep reminders for you 🙂 Send a text or a voice message, e.g.\n"
+                 "• \"remind me in 2 hours to call mom\"\n"
+                 "• \"kal shokal 8tay exam\"\n"
+                 "• \"Tuition Media র reminder দিবা দুই ঘণ্টা পরে\""),
+        "sorry": "Sorry, something went wrong on my side. Please try again in a moment.",
+        "past": "That time has already passed. When should I remind you?",
+        "set": "✅ Reminder set\n📝 {task}\n🕒 {when}",
+        "far": ("ℹ️ Test phase: a reminder more than 24 hours away may not reach you "
+                "unless you send me any message during the 24 hours before it."),
+        "reminder": "⏰ Reminder: {task}",
+        "late": "⏰ Reminder (was due {when}): {task}",
+        "voice_heard": "🎤 I heard: \"{text}\"",
+        "voice_empty": "🎤 Sorry, I couldn't hear any words in that voice message. Please try again or type it.",
+        "voice_failed": "🎤 Sorry, I couldn't process that voice message. Please try again or type it.",
+        "voice_too_long": "🎤 That voice message is too long. Please keep it short (under a minute).",
+        "unsupported": "I understand text and voice messages only, for now.",
+    },
+    "bn": {
+        "help": ("আমি আপনার রিমাইন্ডার রাখি 🙂 লিখে বা voice message-এ বলুন, যেমন:\n"
+                 "• \"কাল সকাল ৮টায় exam\"\n"
+                 "• \"২ ঘণ্টা পরে আম্মুকে ফোন\""),
+        "sorry": "দুঃখিত, আমার দিকে একটু সমস্যা হচ্ছে। একটু পরে আবার চেষ্টা করুন।",
+        "past": "এই সময়টা পার হয়ে গেছে। ভবিষ্যতের কোন সময়ে মনে করাব?",
+        "set": "✅ রিমাইন্ডার সেট হয়েছে\n📝 {task}\n🕒 {when}",
+        "far": ("ℹ️ পরীক্ষার সময়: ২৪ ঘণ্টার বেশি পরের রিমাইন্ডার না-ও আসতে পারে, যদি না "
+                "রিমাইন্ডারের আগের ২৪ ঘণ্টার মধ্যে আমাকে যেকোনো একটা message দেন।"),
+        "reminder": "⏰ রিমাইন্ডার: {task}",
+        "late": "⏰ রিমাইন্ডার ({when}-এর): {task}",
+        "voice_heard": "🎤 শুনলাম: \"{text}\"",
+        "voice_empty": "🎤 দুঃখিত, voice message-এ কোনো কথা বুঝতে পারিনি। আবার বলুন বা লিখে পাঠান।",
+        "voice_failed": "🎤 দুঃখিত, voice message-টা প্রসেস করতে পারিনি। আবার বলুন বা লিখে পাঠান।",
+        "voice_too_long": "🎤 Voice message-টা অনেক লম্বা। এক মিনিটের কম রাখুন।",
+        "unsupported": "এখন শুধু লেখা আর voice message বুঝি।",
+    },
 }
 
 
-def _lang(result: dict) -> str:
-    lang = result.get("language")
-    return lang if lang in ("bn", "banglish", "en") else "bn"
+def reply_language(user_language: str | None) -> str:
+    """The language set for this number from our side, else the default."""
+    return user_language if user_language in TEXTS else config.BOT_LANGUAGE
+
+
+def t(language: str, key: str, **kwargs) -> str:
+    text = TEXTS.get(language, TEXTS["en"])[key]
+    return text.format(**kwargs) if kwargs else text
 
 
 def _confirmation(task: str, when_utc: datetime, language: str) -> str:
-    when = format_time(when_utc, language)
-    far = when_utc - datetime.now(timezone.utc) > timedelta(hours=24)
-    if language == "en":
-        msg = f"✅ Reminder set\n📝 {task}\n🕒 {when}"
-        if far:
-            msg += "\n\nℹ️ Test phase: reminders more than 24 hours away may not arrive unless you message me again within 24 hours of the reminder."
-        return msg
-    if language == "banglish":
-        msg = f"✅ Reminder set\n📝 {task}\n🕒 {format_time(when_utc, 'en')}"
-        if far:
-            msg += "\n\nℹ️ Test phase: 24 ghontar beshi porer reminder ashte na-o pare, jodi na reminder-er 24 ghonta age amake kichu likhen."
-        return msg
-    msg = f"✅ রিমাইন্ডার সেট হয়েছে\n📝 {task}\n🕒 {when}"
-    if far:
-        msg += "\n\nℹ️ পরীক্ষার সময়: ২৪ ঘণ্টার বেশি পরের reminder না-ও আসতে পারে, যদি না reminder-এর আগের ২৪ ঘণ্টার মধ্যে আমাকে কিছু লেখেন।"
+    msg = t(language, "set", task=task, when=format_time(when_utc, language))
+    if when_utc - datetime.now(timezone.utc) > timedelta(hours=24):
+        msg += "\n\n" + t(language, "far")
     return msg
 
 
-async def handle_text(phone: str, text: str) -> str:
-    """Returns the reply to send to the user."""
+async def handle_text(phone: str, text: str, lang: str = "en") -> str:
+    """Returns the reply to send to the user, in `lang` (never the user's own choice)."""
     convo = await db.get_conversation(phone)
     full_text = text
     if convo:
@@ -93,19 +110,17 @@ async def handle_text(phone: str, text: str) -> str:
                      f"(User's answer: {text})")
 
     try:
-        result = await ai.parse_reminder(full_text, now_dhaka())
+        result = await ai.parse_reminder(full_text, now_dhaka(), lang)
     except ai.AIError as exc:
         log.error("AI failed for %s: %s", phone, exc)
-        return SORRY["bn"]
+        return t(lang, "sorry")
 
     log.info("AI result for %s: %s", phone, {k: v for k, v in result.items() if k != "_model"})
-    lang = _lang(result)
-
     if result.get("intent") == "other" and not convo:
-        return HELP[lang]
+        return t(lang, "help")
 
     if result.get("needs_clarification"):
-        question = (result.get("clarification_question") or "").strip() or PAST[lang]
+        question = (result.get("clarification_question") or "").strip() or t(lang, "past")
         await db.save_conversation(phone, full_text if not convo else convo["pending_text"], question)
         return question
 
@@ -119,14 +134,14 @@ async def handle_text(phone: str, text: str) -> str:
         when = when.replace(tzinfo=DHAKA)  # the model was asked for Dhaka time
 
     if not task or when is None:
-        question = (result.get("clarification_question") or "").strip() or HELP[lang]
+        question = (result.get("clarification_question") or "").strip() or t(lang, "help")
         await db.save_conversation(phone, full_text if not convo else convo["pending_text"], question)
         return question
 
     when_utc = when.astimezone(timezone.utc)
     if when_utc < datetime.now(timezone.utc) - timedelta(minutes=1):
-        await db.save_conversation(phone, full_text if not convo else convo["pending_text"], PAST[lang])
-        return PAST[lang]
+        await db.save_conversation(phone, full_text if not convo else convo["pending_text"], t(lang, "past"))
+        return t(lang, "past")
 
     reminder_id = await db.create_reminder(phone, task, when_utc, text if not convo else full_text)
     await db.clear_conversation(phone)

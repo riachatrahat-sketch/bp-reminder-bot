@@ -56,20 +56,57 @@ async def ping() -> bool:
     return True
 
 
-async def touch_user(phone: str, name: str | None) -> None:
-    """Create the user if new and record that they just messaged us
-    (this opens WhatsApp's 24-hour customer service window)."""
+async def migrate() -> None:
+    """Small, safe schema additions (run at every start; does nothing if done)."""
     async with await _connect() as conn:
-        await conn.execute(
+        # Reply language per number, set only from our side ("en" / "bn").
+        # NULL = use BOT_LANGUAGE.
+        await conn.execute("alter table public.users add column if not exists language text")
+        # Why the last send failed (Meta error code / message), for debugging.
+        await conn.execute("alter table public.reminders add column if not exists last_error text")
+
+
+async def touch_user(phone: str, name: str | None) -> str | None:
+    """Create the user if new and record that they just messaged us
+    (this opens WhatsApp's 24-hour customer service window).
+    Returns the language set for this number from our side (or None)."""
+    async with await _connect() as conn:
+        cur = await conn.execute(
             """
             insert into public.users (phone, name, last_inbound_at)
             values (%s, %s, now())
             on conflict (phone) do update
               set last_inbound_at = now(),
                   name = coalesce(excluded.name, public.users.name)
+            returning language
             """,
             (phone, name),
         )
+        row = await cur.fetchone()
+        return row["language"] if row else None
+
+
+async def get_user(phone: str) -> dict | None:
+    async with await _connect() as conn:
+        cur = await conn.execute(
+            "select phone, name, language, last_inbound_at from public.users where phone = %s",
+            (phone,),
+        )
+        return await cur.fetchone()
+
+
+async def set_language(phone: str, language: str | None) -> dict | None:
+    """Admin only. Creates the user row if it does not exist yet."""
+    async with await _connect() as conn:
+        cur = await conn.execute(
+            """
+            insert into public.users (phone, language) values (%s, %s)
+            on conflict (phone) do update set language = excluded.language
+            returning phone, name, language, last_inbound_at
+            """,
+            (phone, language),
+        )
+        return await cur.fetchone()
 
 
 async def create_reminder(phone: str, task: str, remind_at_utc: datetime, source_text: str) -> int:
@@ -118,3 +155,78 @@ async def save_conversation(phone: str, pending_text: str, question: str) -> Non
 async def clear_conversation(phone: str) -> None:
     async with await _connect() as conn:
         await conn.execute("delete from public.conversations where user_phone = %s", (phone,))
+
+
+# --- Scheduler (Phase 3) ---
+
+async def claim_due(limit: int = 20) -> list[dict]:
+    """Atomically take due reminders: pending -> sending.
+    FOR UPDATE SKIP LOCKED means two runs at the same moment can never take
+    the same reminder, so a reminder is never sent twice."""
+    async with await _connect() as conn:
+        cur = await conn.execute(
+            """
+            update public.reminders r
+               set status = 'sending', attempts = r.attempts + 1
+             where r.id in (
+                   select id from public.reminders
+                    where status = 'pending' and remind_at_utc <= now()
+                    order by remind_at_utc
+                    limit %s
+                    for update skip locked)
+            returning r.id, r.user_phone, r.task, r.remind_at_utc, r.attempts
+            """,
+            (limit,),
+        )
+        rows = await cur.fetchall()
+        if not rows:
+            return []
+        phones = list({r["user_phone"] for r in rows})
+        cur = await conn.execute(
+            "select phone, language from public.users where phone = any(%s)", (phones,)
+        )
+        langs = {u["phone"]: u["language"] for u in await cur.fetchall()}
+        for r in rows:
+            r["language"] = langs.get(r["user_phone"])
+        return rows
+
+
+async def mark_sent(reminder_id: int) -> None:
+    async with await _connect() as conn:
+        await conn.execute(
+            "update public.reminders set status = 'sent', sent_at = now(), last_error = null where id = %s",
+            (reminder_id,),
+        )
+
+
+async def mark_unsent(reminder_id: int, error: str, retry: bool) -> None:
+    """retry=True puts it back to 'pending' (tried again next minute)."""
+    async with await _connect() as conn:
+        await conn.execute(
+            "update public.reminders set status = %s, last_error = %s where id = %s",
+            ("pending" if retry else "failed", error[:500], reminder_id),
+        )
+
+
+async def fail_stuck(minutes: int = 10) -> int:
+    """A reminder left in 'sending' (the server stopped mid-send) is marked
+    failed instead of being sent again - we cannot know if it went out,
+    and a duplicate is worse than a rare miss."""
+    async with await _connect() as conn:
+        cur = await conn.execute(
+            """
+            update public.reminders
+               set status = 'failed', last_error = coalesce(last_error, 'stuck in sending')
+             where status = 'sending' and remind_at_utc < now() - %s
+            """,
+            (timedelta(minutes=minutes),),
+        )
+        return cur.rowcount
+
+
+async def counts() -> dict:
+    async with await _connect() as conn:
+        cur = await conn.execute(
+            "select status, count(*) as n from public.reminders group by status"
+        )
+        return {r["status"]: r["n"] for r in await cur.fetchall()}

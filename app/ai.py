@@ -5,6 +5,7 @@ Docs:
   list models:     https://ai.google.dev/api/models
 """
 
+import base64
 import json
 import logging
 import re
@@ -89,15 +90,18 @@ Banglish (Bangla in English letters) or English, often informally.
 
 Current date and time in Dhaka (Asia/Dhaka, UTC+06:00): {now}
 
+Reply language: {reply_language}. Write "task" and "clarification_question" ONLY in
+this language, whatever language the user wrote in. Keep names of people, places,
+companies and products as they are (e.g. "Tuition Media", "Afsana").
+
 Return ONLY a JSON object with exactly these keys:
 {{
   "intent": "reminder" or "other",
-  "task": short task text in the user's own language and script, without the time words,
+  "task": short task text in the reply language, without the time words,
   "remind_at": ISO 8601 local Dhaka time with offset, e.g. "2026-11-05T20:00:00+06:00", or null,
   "confidence": number from 0 to 1,
   "needs_clarification": true or false,
-  "clarification_question": one short question in the user's language and script, or "",
-  "language": "bn", "banglish" or "en"
+  "clarification_question": one short question in the reply language, or ""
 }}
 
 Rules:
@@ -117,22 +121,26 @@ Rules:
 - Never invent a task or a time the user did not say.
 """
 
+LANGUAGE_NAMES = {"en": "English", "bn": "Bangla (in Bangla script)"}
 
-async def _generate(model: str, system: str, user_text: str) -> str:
-    body = {
-        "systemInstruction": {"parts": [{"text": system}]},
-        "contents": [{"role": "user", "parts": [{"text": user_text}]}],
-        "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
-    }
+TRANSCRIBE_PROMPT = """Transcribe this WhatsApp voice message exactly as spoken.
+The speaker may use Bangla, English, or a mix of both.
+Write Bangla words in Bangla script and English words in English letters.
+Do not translate, summarise or answer it. Return only the transcript text.
+If there is no clear speech, return an empty string."""
+
+
+async def _call(model: str, body: dict, timeout: float = 45) -> str:
+    """One generateContent request. Returns the text of the first candidate."""
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(45, connect=10)) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=10)) as client:
             resp = await client.post(
                 f"{BASE}/models/{model}:generateContent",
                 headers=_auth(),
                 json=body,
             )
     except httpx.TimeoutException as exc:
-        # Slow model: let parse_reminder try the backup model instead of crashing.
+        # Slow model: let the caller try the backup model instead of crashing.
         raise AIError("timeout") from exc
     except httpx.HTTPError as exc:
         raise AIError(f"network: {type(exc).__name__}") from exc
@@ -150,27 +158,64 @@ async def _generate(model: str, system: str, user_text: str) -> str:
         raise AIError("bad_response") from exc
 
 
-async def parse_reminder(text: str, now_local: datetime) -> dict:
-    """Ask Gemini to understand the message. Tries each chosen model in turn
-    (the second one is used when the first hits its free daily limit)."""
+async def _with_fallback(label: str, body: dict) -> tuple[str, str]:
+    """Try each chosen model in turn (the second one is used when the first
+    is slow or hits its free daily limit). Returns (text, model)."""
     if not MODELS:
         await choose_models()
     if not MODELS:
         raise AIError("no_model")
-
-    system = SYSTEM_PROMPT.format(now=now_local.strftime("%A, %d %B %Y, %H:%M (%Y-%m-%dT%H:%M:%S%z)"))
     last_error: Exception | None = None
     for model in MODELS:
         try:
             started = time.monotonic()
-            raw = await _generate(model, system, text)
-            log.info("Gemini %s answered in %.1fs", model, time.monotonic() - started)
-            result = json.loads(raw)
-            if not isinstance(result, dict):
-                raise AIError("not_an_object")
-            result["_model"] = model
-            return result
-        except (AIError, json.JSONDecodeError) as exc:
-            log.warning("Model %s failed: %s", model, exc)
+            text = await _call(model, body)
+            log.info("Gemini %s %s answered in %.1fs", model, label, time.monotonic() - started)
+            return text, model
+        except AIError as exc:
+            log.warning("Model %s failed (%s): %s", model, label, exc)
             last_error = exc
     raise AIError(str(last_error))
+
+
+async def parse_reminder(text: str, now_local: datetime, reply_language: str = "en") -> dict:
+    """Ask Gemini to understand the message. Returns the JSON object."""
+    system = SYSTEM_PROMPT.format(
+        now=now_local.strftime("%A, %d %B %Y, %H:%M (%Y-%m-%dT%H:%M:%S%z)"),
+        reply_language=LANGUAGE_NAMES.get(reply_language, "English"),
+    )
+    body = {
+        "systemInstruction": {"parts": [{"text": system}]},
+        "contents": [{"role": "user", "parts": [{"text": text}]}],
+        "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
+    }
+    raw, model = await _with_fallback("parse", body)
+    try:
+        result = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        log.error("Gemini %s returned non-JSON: %r", model, raw[:300])
+        raise AIError("not_json") from exc
+    if not isinstance(result, dict):
+        raise AIError("not_an_object")
+    result["_model"] = model
+    return result
+
+
+async def transcribe(audio: bytes, mime_type: str) -> str:
+    """Speech to text for a WhatsApp voice note (audio/ogg with opus codec).
+    Audio is sent inline (base64); the whole request must stay under 20 MB.
+    Docs: https://ai.google.dev/gemini-api/docs/audio"""
+    # WhatsApp says "audio/ogg; codecs=opus"; Gemini expects the plain type.
+    mime = (mime_type or "audio/ogg").split(";")[0].strip() or "audio/ogg"
+    body = {
+        "contents": [{
+            "role": "user",
+            "parts": [
+                {"inlineData": {"mimeType": mime, "data": base64.b64encode(audio).decode()}},
+                {"text": TRANSCRIBE_PROMPT},
+            ],
+        }],
+        "generationConfig": {"temperature": 0.0},
+    }
+    text, _model = await _with_fallback("transcribe", body)
+    return text.strip().strip('"').strip()

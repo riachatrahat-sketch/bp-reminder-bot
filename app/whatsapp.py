@@ -30,17 +30,41 @@ def _headers() -> dict:
     }
 
 
-async def _post(payload: dict) -> dict | None:
-    async with httpx.AsyncClient(timeout=20) as client:
-        resp = await client.post(_messages_url(), headers=_headers(), json=payload)
+class SendResult:
+    """Outcome of one send. error_code is Meta's error.code (e.g. 131047 =
+    outside the 24-hour window), or None."""
+
+    def __init__(self, ok: bool, data: dict | None = None,
+                 error_code: int | None = None, error_text: str = ""):
+        self.ok = ok
+        self.data = data
+        self.error_code = error_code
+        self.error_text = error_text
+
+    def __bool__(self) -> bool:
+        return self.ok
+
+
+async def _post(payload: dict) -> SendResult:
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            resp = await client.post(_messages_url(), headers=_headers(), json=payload)
+    except httpx.HTTPError as exc:
+        log.error("Send failed (network): %s", type(exc).__name__)
+        return SendResult(False, error_text=f"network: {type(exc).__name__}")
     if resp.status_code >= 400:
         # Meta explains the problem in the response body (error.message, error.code).
-        log.error("Send failed (%s): %s", resp.status_code, resp.text)
-        return None
-    return resp.json()
+        log.error("Send failed (%s): %s", resp.status_code, resp.text[:500])
+        try:
+            err = resp.json().get("error", {})
+        except ValueError:
+            err = {}
+        return SendResult(False, error_code=err.get("code"),
+                          error_text=str(err.get("message") or resp.text)[:300])
+    return SendResult(True, data=resp.json())
 
 
-async def send_text(to: str, body: str) -> dict | None:
+async def send_text(to: str, body: str) -> SendResult:
     """Free-form text. Only allowed inside the 24-hour customer service window
     (the user messaged us in the last 24 hours)."""
     payload = {
@@ -51,6 +75,49 @@ async def send_text(to: str, body: str) -> dict | None:
         "text": {"preview_url": False, "body": body[:4096]},
     }
     return await _post(payload)
+
+
+class MediaError(Exception):
+    pass
+
+
+async def download_media(media_id: str, max_bytes: int) -> tuple[bytes, str]:
+    """Download a received voice note / file.
+    Docs: https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media
+      1. GET /<version>/<MEDIA_ID>  -> {url, mime_type, sha256, file_size, id}
+      2. GET <url> with the same Bearer token -> the binary (URL expires after 5 minutes)
+    Returns (bytes, mime_type)."""
+    if not media_id:
+        raise MediaError("no media id")
+    info_url = f"https://graph.facebook.com/{config.GRAPH_API_VERSION}/{media_id}"
+    auth = {"Authorization": f"Bearer {config.WHATSAPP_TOKEN}"}
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=10)) as client:
+            resp = await client.get(
+                info_url, headers=auth,
+                params={"phone_number_id": config.WHATSAPP_PHONE_NUMBER_ID},
+            )
+            if resp.status_code >= 400:
+                log.error("Media info failed (%s): %s", resp.status_code, resp.text[:300])
+                raise MediaError(f"info http_{resp.status_code}")
+            info = resp.json()
+            size = int(info.get("file_size") or 0)
+            if size > max_bytes:
+                raise MediaError(f"too_big: {size} bytes")
+            media_url = info.get("url")
+            if not media_url:
+                raise MediaError("no url in media info")
+            # The media URL itself is not logged (it is a short-lived signed link).
+            file_resp = await client.get(media_url, headers=auth)
+            if file_resp.status_code >= 400:
+                raise MediaError(f"download http_{file_resp.status_code}")
+            data = file_resp.content
+    except httpx.HTTPError as exc:
+        raise MediaError(f"network: {type(exc).__name__}") from exc
+    if len(data) > max_bytes:
+        raise MediaError(f"too_big: {len(data)} bytes")
+    mime = info.get("mime_type") or file_resp.headers.get("content-type", "audio/ogg")
+    return data, mime
 
 
 async def send_template(to: str, name: str, language: str, components: list | None = None) -> dict | None:
@@ -109,7 +176,14 @@ def summarize(payload: dict) -> str:
         for change in entry.get("changes", []):
             value = change.get("value", {})
             n_msg = len(value.get("messages", []) or [])
-            statuses = [s.get("status") for s in value.get("statuses", []) or []]
+            statuses = []
+            for s in value.get("statuses", []) or []:
+                label = str(s.get("status"))
+                # A "failed" status carries the reason (e.g. 131047 = outside 24h window).
+                codes = [str(e.get("code")) for e in s.get("errors", []) or []]
+                if codes:
+                    label += "(" + ",".join(codes) + ")"
+                statuses.append(label)
             out.append(f"field={change.get('field')} messages={n_msg} statuses={statuses}")
     return "; ".join(out) or "empty"
 
