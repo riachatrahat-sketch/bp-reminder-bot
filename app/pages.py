@@ -96,7 +96,7 @@ def landing_html() -> str:
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{bot}: WhatsApp reminders</title>
-<meta name="description" content="Tell {bot} on WhatsApp what to remember, by text or voice, in Bangla, Banglish or English. It reminds you at the right time.">
+<meta name="description" content="Tell {bot} on WhatsApp what to remember, by text or voice. It reminds you at the right time.">
 <style>
 :root{{--g:#0f7b4b;--g2:#13a463;--ink:#10231a;--mute:#5b6b63;--bg:#f6faf7;--card:#fff;--line:#dfeae3}}
 *{{box-sizing:border-box}}body{{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Bengali",sans-serif;color:var(--ink);background:var(--bg);line-height:1.55}}
@@ -125,17 +125,17 @@ footer{{padding:30px 0 40px;color:var(--mute);font-size:14px;border-top:1px soli
 @media (max-width:760px){{.hero{{grid-template-columns:1fr;padding-top:16px}}.steps{{grid-template-columns:1fr}}}}
 </style></head><body>
 <div class="wrap">
-<header><div class="logo">BP <span>Reminder</span></div><a class="btn small" href="{wa}">Start on WhatsApp</a></header>
+<header><div class="logo">BP <span>Reminder</span></div><a class="btn small" href="{wa}">Start Free Trial</a></header>
 
 <div class="hero">
   <div>
     <h1>Never forget a task. <em>Just tell WhatsApp.</em></h1>
-    <p class="lead">Send a text or a voice note in Bangla, Banglish or English. {bot} understands the task and the time, and reminds you right on time.</p>
-    <a class="btn" href="{wa}">💬 Start free on WhatsApp</a>
+    <p class="lead">Send a text or a voice note. {bot} understands the task and the time, and reminds you right on time.</p>
+    <a class="btn" href="{wa}">💬 Start Free Trial on WhatsApp</a>
     <div class="sub">{trial}-day free trial · No app to install · No card needed</div>
   </div>
   <div class="phone" aria-label="Example chat">
-    <div class="bubble me">kal shokal 8 tay exam er reminder dio</div>
+    <div class="bubble me">Remind me about my exam tomorrow at 8 AM</div>
     <div class="bubble bot">✅ Reminder set<br>📝 Exam<br>🕒 Tomorrow, 8:00 AM</div>
     <div class="bubble bot">⏰ Reminder: <b>Exam</b><br><br>Done, or do you need more time? 👇
       <div class="chips"><div class="chip">✅ Done</div><div class="chip">⏰ 1 hour later</div><div class="chip">📅 Tomorrow</div></div></div>
@@ -147,7 +147,7 @@ footer{{padding:30px 0 40px;color:var(--mute);font-size:14px;border-top:1px soli
   <h2>How it works</h2>
   <div class="steps">
     <div class="card"><div class="num">1</div><h3>Say "Hi" on WhatsApp</h3><p>Tap the button. Your {trial}-day free trial starts with your first message. No form, no signup.</p></div>
-    <div class="card"><div class="num">2</div><h3>Tell it what and when</h3><p>"2 ghonta pore client call", or just send a voice note. You get a confirmation right away.</p></div>
+    <div class="card"><div class="num">2</div><h3>Tell it what and when</h3><p>"Call the client in 2 hours", or just send a voice note. You get a confirmation right away.</p></div>
     <div class="card"><div class="num">3</div><h3>Get reminded on time</h3><p>The reminder arrives in the same chat. Tap Done, 1 hour later, or Tomorrow.</p></div>
   </div>
 </div></section>
@@ -159,12 +159,12 @@ footer{{padding:30px 0 40px;color:var(--mute);font-size:14px;border-top:1px soli
     <div class="amount">৳{price}<small> / {days} days</small></div>
     <ul class="feat">
       <li>Text and voice reminders</li>
-      <li>Bangla, Banglish and English</li>
+      <li>Reminders arrive right in your WhatsApp</li>
       <li>Instant confirmation of every reminder</li>
       <li>Done / 1 hour later / Tomorrow buttons</li>
       <li>Pay with bKash. No card needed</li>
     </ul>
-    <a class="btn" href="{wa}">💬 Start free on WhatsApp</a>
+    <a class="btn" href="{wa}">💬 Start Free Trial on WhatsApp</a>
   </div>
 </div></section>
 
@@ -172,7 +172,6 @@ footer{{padding:30px 0 40px;color:var(--mute);font-size:14px;border-top:1px soli
   <h2>Questions</h2>
   <details><summary>How do I pay after the trial?</summary><p>Type <b>pay</b> in the chat. Send ৳{price} with bKash {config.BKASH_METHOD} to {config.BKASH_NUMBER}, then send the payment screenshot in the same chat. We check it and activate your plan, and you get a confirmation in WhatsApp.</p></details>
   <details><summary>Do I need to install anything?</summary><p>No. Everything happens in your WhatsApp.</p></details>
-  <details><summary>Which languages does it understand?</summary><p>Bangla, Banglish (Bangla in English letters) and English, typed or spoken.</p></details>
   <details><summary>What happens when the trial ends?</summary><p>Reminders you already set still arrive. To set new ones, subscribe with bKash. Type <b>status</b> anytime to see your plan.</p></details>
 </div></section>
 
