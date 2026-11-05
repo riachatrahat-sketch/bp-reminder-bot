@@ -116,11 +116,23 @@ Rules:
 - The reminder time must be in the future.
 - If there is no time at all, or no task at all, set needs_clarification = true
   and ask only for what is missing.
-- intent = "subscribe" when the user wants to buy, subscribe, take the plan, renew or
-  pay, or asks the price, how to pay, or which bKash number to use
-  (e.g. "nite chai", "নিতে চাচ্ছি, বিকাশ কি এই নাম্বারে?", "how much?", "kivabe kinbo").
-- intent = "status" when the user asks about their own plan, trial or payment
-  (e.g. "amar plan kobe shesh?", "did my payment go through?").
+- intent = "subscribe" when the user shows ANY interest in buying, joining, paying for,
+  renewing or continuing the service, or asks about price, plans, payment method,
+  bKash/Nagad number, discounts, or how to get / activate / upgrade it. The wording
+  can be anything, in any language or mix, formal or casual, even with spelling
+  mistakes. Examples (all "subscribe"):
+  "ami eta kinte chai", "nite chai", "nibo", "kinbo kivabe", "kemne nibo", "subscription nibo",
+  "নিতে চাচ্ছি, বিকাশ কি এই নাম্বারে?", "দাম কত?", "কত টাকা লাগে?", "প্যাকেজটা নিতে চাই",
+  "মাসে কত?", "পেমেন্ট করবো কোথায়?", "বিকাশ নাম্বার দেন", "Pro চালু করতে চাই",
+  "trial shesh, ekhon ki korbo?", "continue korte chai", "renew korbo", "taka pathabo kothay",
+  "how much is it?", "I want to buy", "how do I subscribe?", "can I pay with bkash?",
+  "I'd like the paid plan", "sign me up", "upgrade please".
+  BUT if the message asks to be REMINDED about something at a time (e.g. "remind me to
+  pay the electricity bill tomorrow", "kal bkash e taka pathate mone koriyo"), it is
+  intent = "reminder", not "subscribe".
+- intent = "status" when the user asks about their own plan, trial, expiry or whether
+  their payment was received / approved (e.g. "amar plan kobe shesh?", "আমার trial কত দিন বাকি?",
+  "payment pathaisi, active hoyeche?", "did my payment go through?", "is my account active?").
 - For "subscribe" and "status": needs_clarification = false, remind_at = null, task = "".
 - If the message is not a reminder request (greeting, question, chit-chat),
   set intent = "other", needs_clarification = false, remind_at = null.
