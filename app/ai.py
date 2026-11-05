@@ -8,6 +8,7 @@ Docs:
 import json
 import logging
 import re
+import time
 from datetime import datetime
 
 import httpx
@@ -123,12 +124,18 @@ async def _generate(model: str, system: str, user_text: str) -> str:
         "contents": [{"role": "user", "parts": [{"text": user_text}]}],
         "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
     }
-    async with httpx.AsyncClient(timeout=30) as client:
-        resp = await client.post(
-            f"{BASE}/models/{model}:generateContent",
-            headers=_auth(),
-            json=body,
-        )
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(45, connect=10)) as client:
+            resp = await client.post(
+                f"{BASE}/models/{model}:generateContent",
+                headers=_auth(),
+                json=body,
+            )
+    except httpx.TimeoutException as exc:
+        # Slow model: let parse_reminder try the backup model instead of crashing.
+        raise AIError("timeout") from exc
+    except httpx.HTTPError as exc:
+        raise AIError(f"network: {type(exc).__name__}") from exc
     if resp.status_code == 429:
         raise AIError("rate_limited")
     if resp.status_code >= 400:
@@ -155,7 +162,9 @@ async def parse_reminder(text: str, now_local: datetime) -> dict:
     last_error: Exception | None = None
     for model in MODELS:
         try:
+            started = time.monotonic()
             raw = await _generate(model, system, text)
+            log.info("Gemini %s answered in %.1fs", model, time.monotonic() - started)
             result = json.loads(raw)
             if not isinstance(result, dict):
                 raise AIError("not_an_object")
