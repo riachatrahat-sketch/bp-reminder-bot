@@ -363,7 +363,10 @@ async def _reply_to_text(user: dict, text: str, lang: str, just_welcomed: bool =
     except Exception:
         log.exception("Failed to handle text from %s", sender)
         reply = reminders.t(lang, "sorry")
-    if reply and reply.startswith("✅"):
+    if reply and reply.startswith(reminders.INTENT_PREFIX):
+        intent = reply.removeprefix(reminders.INTENT_PREFIX)
+        reply = billing.subscribe_message(lang) if intent == "subscribe" else billing.status_text(user, lang)
+    elif reply and reply.startswith("✅"):
         reply += billing.ends_soon_note(user, lang)
     if reply:
         await whatsapp.send_text(sender, reply)

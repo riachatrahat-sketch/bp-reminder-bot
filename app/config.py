@@ -59,6 +59,9 @@ ADMIN_PHONES = {p.strip().lstrip("+") for p in _get("ADMIN_PHONES", "88016045554
 # Password for the web Admin Dashboard (/admin). Empty = dashboard disabled.
 ADMIN_PASSWORD = _get("ADMIN_PASSWORD")
 
+# Public address of this server (used for links in messages).
+PUBLIC_BASE_URL = _get("PUBLIC_BASE_URL", "https://bp-reminder-bot.onrender.com").rstrip("/")
+
 # The WhatsApp number people message (used for the "Start on WhatsApp" link).
 PUBLIC_WHATSAPP_NUMBER = _get("PUBLIC_WHATSAPP_NUMBER", "15551663947")
 

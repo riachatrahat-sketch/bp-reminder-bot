@@ -96,7 +96,7 @@ companies and products as they are (e.g. "Tuition Media", "Afsana").
 
 Return ONLY a JSON object with exactly these keys:
 {{
-  "intent": "reminder" or "other",
+  "intent": "reminder", "subscribe", "status" or "other",
   "task": short task text in the reply language, without the time words,
   "remind_at": ISO 8601 local Dhaka time with offset, e.g. "2026-11-05T20:00:00+06:00", or null,
   "confidence": number from 0 to 1,
@@ -116,6 +116,12 @@ Rules:
 - The reminder time must be in the future.
 - If there is no time at all, or no task at all, set needs_clarification = true
   and ask only for what is missing.
+- intent = "subscribe" when the user wants to buy, subscribe, take the plan, renew or
+  pay, or asks the price, how to pay, or which bKash number to use
+  (e.g. "nite chai", "নিতে চাচ্ছি, বিকাশ কি এই নাম্বারে?", "how much?", "kivabe kinbo").
+- intent = "status" when the user asks about their own plan, trial or payment
+  (e.g. "amar plan kobe shesh?", "did my payment go through?").
+- For "subscribe" and "status": needs_clarification = false, remind_at = null, task = "".
 - If the message is not a reminder request (greeting, question, chit-chat),
   set intent = "other", needs_clarification = false, remind_at = null.
 - Never invent a task or a time the user did not say.

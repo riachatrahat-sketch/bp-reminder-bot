@@ -36,12 +36,16 @@ TEXTS = {
     "en": {
         "trial_started": ("🎁 Your *{days}-day free trial* has started (until {until}).\n"
                           "After that it's ৳{price}/month. Type *pay* anytime to subscribe."),
-        "pay_steps": ("💳 *{bot} Pro*: ৳{price} / {plan_days} days\n\n"
+        "pay_hello": "I'm here! 👋 ",
+        "pay_steps": ("Get *{bot} Pro* for ৳{price} / {plan_days} days 👇\n"
+                      "🔗 {link}\n\n"
                       "1️⃣ Open bKash → *{method}*\n"
                       "2️⃣ Number: *{number}*\n"
                       "3️⃣ Amount: *৳{price}*\n"
                       "4️⃣ Send the payment *screenshot* here in this chat 📸\n\n"
-                      "We'll check it and activate your plan. You'll get a confirmation here."),
+                      "Already paid, but Pro isn't active yet? No worries 😊 Just send the "
+                      "payment screenshot here and we'll take care of the rest. 🔑\n\n"
+                      "Let's get you started! ✅"),
         "expired": ("⏳ Your {what} has ended, so I can't set new reminders right now.\n"
                     "Reminders you already set will still arrive.\n\n"),
         "what_trial": "free trial",
@@ -77,12 +81,16 @@ TEXTS = {
     "bn": {
         "trial_started": ("🎁 আপনার *{days} দিনের free trial* শুরু হয়েছে ({until} পর্যন্ত)।\n"
                           "এরপর ৳{price}/মাস। Subscribe করতে যেকোনো সময় *pay* লিখুন।"),
-        "pay_steps": ("💳 *{bot} Pro*: ৳{price} / {plan_days} দিন\n\n"
+        "pay_hello": "আমি আছি! 👋 ",
+        "pay_steps": ("*{bot} Pro* নিন, ৳{price} / {plan_days} দিন 👇\n"
+                      "🔗 {link}\n\n"
                       "1️⃣ bKash খুলুন → *{method}*\n"
                       "2️⃣ নম্বর: *{number}*\n"
                       "3️⃣ টাকা: *৳{price}*\n"
                       "4️⃣ Payment-এর *screenshot* এই chat-এ পাঠান 📸\n\n"
-                      "আমরা দেখে plan চালু করে দেব, এখানেই confirmation পাবেন।"),
+                      "আগেই payment করেছেন, কিন্তু Pro চালু হয়নি? চিন্তা নেই 😊 Payment-এর "
+                      "screenshot এখানে পাঠান, বাকিটা আমরা দেখছি। 🔑\n\n"
+                      "চলুন, শুরু করা যাক! ✅"),
         "expired": ("⏳ আপনার {what} শেষ হয়ে গেছে, তাই এখন নতুন রিমাইন্ডার সেট করতে পারছি না।\n"
                     "আগে সেট করা রিমাইন্ডারগুলো ঠিকই আসবে।\n\n"),
         "what_trial": "free trial",
@@ -121,6 +129,7 @@ def t(lang: str, key: str, **kw) -> str:
     base = {
         "bot": config.BOT_NAME, "price": config.PRICE_BDT, "plan_days": config.PLAN_DAYS,
         "days": config.TRIAL_DAYS, "number": config.BKASH_NUMBER, "method": config.BKASH_METHOD,
+        "link": f"{config.PUBLIC_BASE_URL}/start#pricing",
     }
     base.update(kw)
     return TEXTS.get(lang, TEXTS["en"])[key].format(**base)
@@ -182,7 +191,7 @@ async def handle_command(user: dict, text: str, lang: str) -> str | None:
     """Returns a reply if the message is a command, else None."""
     word = _normalize(text)
     if word in PAY_WORDS:
-        return t(lang, "pay_steps")
+        return subscribe_message(lang)
     if word in STATUS_WORDS:
         return status_text(user, lang)
     if word in ADMIN_WORDS and is_admin(user["phone"]):
@@ -193,6 +202,11 @@ async def handle_command(user: dict, text: str, lang: str) -> str | None:
             await notify_admin(pid, only=user["phone"])
         return ""  # the screenshots themselves are the reply
     return None
+
+
+def subscribe_message(lang: str) -> str:
+    """Reply when someone wants to buy (typed "pay" or asked in their own words)."""
+    return t(lang, "pay_hello") + t(lang, "pay_steps")
 
 
 def status_text(user: dict, lang: str) -> str:

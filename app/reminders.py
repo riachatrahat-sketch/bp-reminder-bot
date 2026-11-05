@@ -104,6 +104,10 @@ TEXTS = {
 }
 
 
+# handle_text returns INTENT_PREFIX + "subscribe" / "status" for billing questions.
+INTENT_PREFIX = "__intent__:"
+
+
 def reply_language(user_language: str | None) -> str:
     """The language set for this number from our side, else the default."""
     return user_language if user_language in TEXTS else config.BOT_LANGUAGE
@@ -138,6 +142,10 @@ async def handle_text(phone: str, text: str, lang: str = "en", just_welcomed: bo
         return t(lang, "sorry")
 
     log.info("AI result for %s: %s", phone, {k: v for k, v in result.items() if k != "_model"})
+    # Questions about buying / the user's plan are answered by billing (main.py).
+    if result.get("intent") in ("subscribe", "status"):
+        return INTENT_PREFIX + result["intent"]
+
     if result.get("intent") == "other" and not convo:
         # A new user saying "hi" already got the welcome message; no second reply.
         return None if just_welcomed else t(lang, "help")
