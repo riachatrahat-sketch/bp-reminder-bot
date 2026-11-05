@@ -64,15 +64,17 @@ async def migrate() -> None:
         await conn.execute("alter table public.users add column if not exists language text")
         # Why the last send failed (Meta error code / message), for debugging.
         await conn.execute("alter table public.reminders add column if not exists last_error text")
+        # When the one-time welcome message was sent (NULL = not yet).
+        await conn.execute("alter table public.users add column if not exists welcomed_at timestamptz")
         # What the user tapped under a sent reminder: done / snooze_1h / tomorrow.
         await conn.execute("alter table public.reminders add column if not exists followup text")
         await conn.execute("alter table public.reminders add column if not exists followup_at timestamptz")
 
 
-async def touch_user(phone: str, name: str | None) -> str | None:
+async def touch_user(phone: str, name: str | None) -> dict:
     """Create the user if new and record that they just messaged us
     (this opens WhatsApp's 24-hour customer service window).
-    Returns the language set for this number from our side (or None)."""
+    Returns {"language": set from our side or None, "welcomed": bool, "name": str|None}."""
     async with await _connect() as conn:
         cur = await conn.execute(
             """
@@ -81,12 +83,18 @@ async def touch_user(phone: str, name: str | None) -> str | None:
             on conflict (phone) do update
               set last_inbound_at = now(),
                   name = coalesce(excluded.name, public.users.name)
-            returning language
+            returning language, welcomed_at, name
             """,
             (phone, name),
         )
-        row = await cur.fetchone()
-        return row["language"] if row else None
+        row = await cur.fetchone() or {}
+        return {"language": row.get("language"), "welcomed": row.get("welcomed_at") is not None,
+                "name": row.get("name")}
+
+
+async def mark_welcomed(phone: str) -> None:
+    async with await _connect() as conn:
+        await conn.execute("update public.users set welcomed_at = now() where phone = %s", (phone,))
 
 
 async def get_user(phone: str) -> dict | None:

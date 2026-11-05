@@ -49,6 +49,10 @@ TEXTS = {
                  "• \"remind me in 2 hours to call mom\"\n"
                  "• \"kal shokal 8tay exam\"\n"
                  "• \"Tuition Media র reminder দিবা দুই ঘণ্টা পরে\""),
+        "welcome": ("Hi {name}! 👋 Welcome to *{bot}* by BusinessPartner.Live.\n\n"
+                    "I'm your WhatsApp reminder assistant. Tell me what to remember and when, "
+                    "by text or voice, and I'll message you at the right time. ⏰\n\n"
+                    "Try: \"remind me in 30 minutes to drink water\""),
         "sorry": "Sorry, something went wrong on my side. Please try again in a moment.",
         "past": "That time has already passed. When should I remind you?",
         "set": "✅ Reminder set\n📝 {task}\n🕒 {when}",
@@ -72,6 +76,10 @@ TEXTS = {
         "help": ("আমি আপনার রিমাইন্ডার রাখি 🙂 লিখে বা voice message-এ বলুন, যেমন:\n"
                  "• \"কাল সকাল ৮টায় exam\"\n"
                  "• \"২ ঘণ্টা পরে আম্মুকে ফোন\""),
+        "welcome": ("হাই {name}! 👋 *{bot}*-এ স্বাগতম, BusinessPartner.Live-এর পক্ষ থেকে।\n\n"
+                    "আমি আপনার WhatsApp রিমাইন্ডার সহকারী। কী মনে রাখতে হবে আর কখন, লিখে বা voice-এ "
+                    "বলুন, ঠিক সময়ে আমি মনে করিয়ে দেব। ⏰\n\n"
+                    "যেমন বলুন: \"৩০ মিনিট পরে পানি খাওয়ার কথা মনে করিয়ে দিও\""),
         "sorry": "দুঃখিত, আমার দিকে একটু সমস্যা হচ্ছে। একটু পরে আবার চেষ্টা করুন।",
         "past": "এই সময়টা পার হয়ে গেছে। ভবিষ্যতের কোন সময়ে মনে করাব?",
         "set": "✅ রিমাইন্ডার সেট হয়েছে\n📝 {task}\n🕒 {when}",
@@ -111,7 +119,7 @@ def _confirmation(task: str, when_utc: datetime, language: str) -> str:
     return msg
 
 
-async def handle_text(phone: str, text: str, lang: str = "en") -> str:
+async def handle_text(phone: str, text: str, lang: str = "en", just_welcomed: bool = False) -> str | None:
     """Returns the reply to send to the user, in `lang` (never the user's own choice)."""
     convo = await db.get_conversation(phone)
     full_text = text
@@ -129,7 +137,8 @@ async def handle_text(phone: str, text: str, lang: str = "en") -> str:
 
     log.info("AI result for %s: %s", phone, {k: v for k, v in result.items() if k != "_model"})
     if result.get("intent") == "other" and not convo:
-        return t(lang, "help")
+        # A new user saying "hi" already got the welcome message; no second reply.
+        return None if just_welcomed else t(lang, "help")
 
     if result.get("needs_clarification"):
         question = (result.get("clarification_question") or "").strip() or t(lang, "past")
@@ -202,3 +211,9 @@ async def handle_button(phone: str, button_id: str, lang: str) -> str | None:
     new_id = await db.create_reminder(phone, task, when_utc, f"[{action} of reminder {reminder_id}]")
     log.info("Reminder %s -> %s: new reminder %s at %s UTC", reminder_id, action, new_id, when_utc.isoformat())
     return t(lang, "snoozed", task=task, when=format_time(when_utc, lang))
+
+
+def welcome(language: str, name: str | None) -> str:
+    first = (name or "").strip().split(" ")[0] if name else ""
+    fallback = "there" if language == "en" else ""
+    return t(language, "welcome", name=first or fallback, bot=config.BOT_NAME).replace("হাই !", "হাই!")

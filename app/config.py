@@ -44,6 +44,9 @@ APP_TIMEZONE = _get("APP_TIMEZONE", "Asia/Dhaka")
 # use /admin/language (see main.py).
 BOT_LANGUAGE = _get("BOT_LANGUAGE", "en") if _get("BOT_LANGUAGE", "en") in ("en", "bn") else "en"
 
+# Name the bot uses for itself in the welcome message.
+BOT_NAME = _get("BOT_NAME", "BP Reminder")
+
 # Voice notes bigger than this are not downloaded (WhatsApp voice notes are tiny;
 # a 1-minute note is roughly 100-200 KB).
 MAX_AUDIO_BYTES = 5 * 1024 * 1024
