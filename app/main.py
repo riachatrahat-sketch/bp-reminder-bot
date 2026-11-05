@@ -210,6 +210,15 @@ async def handle_message(msg: dict) -> None:
         await _reply_to_text(sender, text, lang)
     elif kind == "audio":
         await _handle_voice(sender, msg.get("audio", {}) or {}, lang)
+    elif kind == "interactive" and (msg.get("interactive") or {}).get("type") == "button_reply":
+        button = msg["interactive"].get("button_reply") or {}
+        log.info("Button from %s: %s", sender, button.get("id"))
+        try:
+            reply = await reminders.handle_button(sender, button.get("id", ""), lang)
+        except Exception:
+            log.exception("Failed to handle button from %s", sender)
+            reply = reminders.t(lang, "sorry")
+        await whatsapp.send_text(sender, reply or reminders.t(lang, "help"))
     else:
         log.info("Message type %s from %s (not handled)", kind, sender)
         await whatsapp.send_text(sender, reminders.t(lang, "unsupported"))

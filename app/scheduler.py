@@ -64,7 +64,13 @@ async def _send_one(r: dict) -> bool:
     else:
         body = reminders.t(lang, "reminder", task=r["task"])
 
-    result = await whatsapp.send_text(r["user_phone"], body)
+    result = await whatsapp.send_buttons(
+        r["user_phone"], body, reminders.followup_buttons(r["id"], lang)
+    )
+    if not result.ok and result.error_code and result.error_code not in NO_RETRY_CODES:
+        # Buttons rejected for some other reason: still deliver the reminder as plain text.
+        log.warning("Buttons failed for reminder %s (%s); sending plain text", r["id"], result.error_code)
+        result = await whatsapp.send_text(r["user_phone"], body)
     if result.ok:
         await db.mark_sent(r["id"])
         log.info("Reminder %s sent to %s", r["id"], r["user_phone"])

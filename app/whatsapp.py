@@ -77,6 +77,31 @@ async def send_text(to: str, body: str) -> SendResult:
     return await _post(payload)
 
 
+async def send_buttons(to: str, body: str, buttons: list[tuple[str, str]]) -> SendResult:
+    """Interactive reply buttons (free-form, so only inside the 24-hour window).
+    Max 3 buttons, title max 20 chars, id max 256 chars, body max 1024 chars.
+    Docs: https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/interactive-reply-buttons-messages
+    When the user taps one, a message of type "interactive" arrives with
+    interactive.button_reply = {id, title}."""
+    payload = {
+        "messaging_product": "whatsapp",
+        "recipient_type": "individual",
+        "to": to,
+        "type": "interactive",
+        "interactive": {
+            "type": "button",
+            "body": {"text": body[:1024]},
+            "action": {
+                "buttons": [
+                    {"type": "reply", "reply": {"id": bid[:256], "title": title[:20]}}
+                    for bid, title in buttons[:3]
+                ]
+            },
+        },
+    }
+    return await _post(payload)
+
+
 class MediaError(Exception):
     pass
 

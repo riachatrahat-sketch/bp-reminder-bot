@@ -64,6 +64,9 @@ async def migrate() -> None:
         await conn.execute("alter table public.users add column if not exists language text")
         # Why the last send failed (Meta error code / message), for debugging.
         await conn.execute("alter table public.reminders add column if not exists last_error text")
+        # What the user tapped under a sent reminder: done / snooze_1h / tomorrow.
+        await conn.execute("alter table public.reminders add column if not exists followup text")
+        await conn.execute("alter table public.reminders add column if not exists followup_at timestamptz")
 
 
 async def touch_user(phone: str, name: str | None) -> str | None:
@@ -230,3 +233,21 @@ async def counts() -> dict:
             "select status, count(*) as n from public.reminders group by status"
         )
         return {r["status"]: r["n"] for r in await cur.fetchall()}
+
+
+# --- Follow-up buttons under a sent reminder ---
+
+async def record_followup(reminder_id: int, phone: str, action: str) -> dict | None:
+    """Save the user's answer once. Returns the reminder, or None if it is not
+    this user's reminder or was already answered (so a double tap does nothing)."""
+    async with await _connect() as conn:
+        cur = await conn.execute(
+            """
+            update public.reminders
+               set followup = %s, followup_at = now()
+             where id = %s and user_phone = %s and followup is null
+            returning id, task, remind_at_utc, source_text
+            """,
+            (action, reminder_id, phone),
+        )
+        return await cur.fetchone()

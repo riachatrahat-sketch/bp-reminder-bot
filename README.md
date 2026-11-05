@@ -12,6 +12,7 @@ BusinessPartner.Live-এর WhatsApp reminder bot (Remique-এর মতো)। 
 - [x] Phase 2: লেখা থেকে reminder
 - [x] Phase 3: Scheduler (`/tick` প্রতি মিনিটে cron-job.org থেকে)
 - [x] Phase 4: Voice message
+- [x] Reminder-এর সাথে follow-up button (Done / 1 hour later / Tomorrow)
 - [ ] Phase 5: List / cancel / একসাথে একাধিক reminder
 - [ ] Phase 6: Hardening
 

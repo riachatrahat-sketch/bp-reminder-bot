@@ -54,8 +54,14 @@ TEXTS = {
         "set": "✅ Reminder set\n📝 {task}\n🕒 {when}",
         "far": ("ℹ️ Test phase: a reminder more than 24 hours away may not reach you "
                 "unless you send me any message during the 24 hours before it."),
-        "reminder": "⏰ Reminder: {task}",
-        "late": "⏰ Reminder (was due {when}): {task}",
+        "reminder": "⏰ Reminder: *{task}*\n\nDone, or do you need more time? 👇",
+        "late": "⏰ Reminder (was due {when}): *{task}*\n\nDone, or do you need more time? 👇",
+        "btn_done": "✅ Done",
+        "btn_1h": "⏰ 1 hour later",
+        "btn_tomorrow": "📅 Tomorrow",
+        "done": "🎉 Great job! Marked *{task}* as done.",
+        "snoozed": "👍 OK! I'll remind you again.\n📝 {task}\n🕒 {when}",
+        "already": "This reminder has already been answered.",
         "voice_heard": "🎤 I heard: \"{text}\"",
         "voice_empty": "🎤 Sorry, I couldn't hear any words in that voice message. Please try again or type it.",
         "voice_failed": "🎤 Sorry, I couldn't process that voice message. Please try again or type it.",
@@ -71,8 +77,14 @@ TEXTS = {
         "set": "✅ রিমাইন্ডার সেট হয়েছে\n📝 {task}\n🕒 {when}",
         "far": ("ℹ️ পরীক্ষার সময়: ২৪ ঘণ্টার বেশি পরের রিমাইন্ডার না-ও আসতে পারে, যদি না "
                 "রিমাইন্ডারের আগের ২৪ ঘণ্টার মধ্যে আমাকে যেকোনো একটা message দেন।"),
-        "reminder": "⏰ রিমাইন্ডার: {task}",
-        "late": "⏰ রিমাইন্ডার ({when}-এর): {task}",
+        "reminder": "⏰ মনে করিয়ে দিচ্ছি: *{task}*\n\nহয়ে গেছে, নাকি আরও সময় লাগবে? 👇",
+        "late": "⏰ মনে করিয়ে দিচ্ছি ({when}-এর): *{task}*\n\nহয়ে গেছে, নাকি আরও সময় লাগবে? 👇",
+        "btn_done": "✅ হয়ে গেছে",
+        "btn_1h": "⏰ ১ ঘণ্টা পরে",
+        "btn_tomorrow": "📅 আগামীকাল",
+        "done": "🎉 দারুণ! *{task}* সম্পন্ন হিসেবে রাখলাম।",
+        "snoozed": "👍 ঠিক আছে! আবার মনে করিয়ে দেব।\n📝 {task}\n🕒 {when}",
+        "already": "এই রিমাইন্ডারের উত্তর আগেই দেওয়া হয়েছে।",
         "voice_heard": "🎤 শুনলাম: \"{text}\"",
         "voice_empty": "🎤 দুঃখিত, voice message-এ কোনো কথা বুঝতে পারিনি। আবার বলুন বা লিখে পাঠান।",
         "voice_failed": "🎤 দুঃখিত, voice message-টা প্রসেস করতে পারিনি। আবার বলুন বা লিখে পাঠান।",
@@ -147,3 +159,46 @@ async def handle_text(phone: str, text: str, lang: str = "en") -> str:
     await db.clear_conversation(phone)
     log.info("Saved reminder %s for %s at %s UTC", reminder_id, phone, when_utc.isoformat())
     return _confirmation(task, when_utc, lang)
+
+
+# --- Follow-up buttons (sent with every reminder) ---
+
+FOLLOWUP_ACTIONS = ("done", "snooze_1h", "tomorrow")
+
+
+def followup_buttons(reminder_id: int, language: str) -> list[tuple[str, str]]:
+    """Button ids look like "fu:snooze_1h:42" so we know what and which reminder."""
+    return [
+        (f"fu:done:{reminder_id}", t(language, "btn_done")),
+        (f"fu:snooze_1h:{reminder_id}", t(language, "btn_1h")),
+        (f"fu:tomorrow:{reminder_id}", t(language, "btn_tomorrow")),
+    ]
+
+
+async def handle_button(phone: str, button_id: str, lang: str) -> str | None:
+    """Returns the reply, or None if the button is not ours."""
+    parts = button_id.split(":")
+    if len(parts) != 3 or parts[0] != "fu" or parts[1] not in FOLLOWUP_ACTIONS or not parts[2].isdigit():
+        return None
+    action, reminder_id = parts[1], int(parts[2])
+
+    row = await db.record_followup(reminder_id, phone, action)
+    if row is None:
+        return t(lang, "already")
+    task = row["task"]
+    if action == "done":
+        log.info("Reminder %s marked done by %s", reminder_id, phone)
+        return t(lang, "done", task=task)
+
+    now = datetime.now(timezone.utc)
+    if action == "snooze_1h":
+        when_utc = now + timedelta(hours=1)
+    else:
+        # Same clock time tomorrow; if that is already close/past (the reminder
+        # came late), 24 hours from now instead.
+        when_utc = row["remind_at_utc"] + timedelta(days=1)
+        if when_utc < now + timedelta(minutes=5):
+            when_utc = now + timedelta(days=1)
+    new_id = await db.create_reminder(phone, task, when_utc, f"[{action} of reminder {reminder_id}]")
+    log.info("Reminder %s -> %s: new reminder %s at %s UTC", reminder_id, action, new_id, when_utc.isoformat())
+    return t(lang, "snoozed", task=task, when=format_time(when_utc, lang))
