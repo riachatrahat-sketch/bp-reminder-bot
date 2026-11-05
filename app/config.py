@@ -49,6 +49,8 @@ BOT_NAME = _get("BOT_NAME", "BP Reminder")
 
 # --- Plan & payment (manual bKash, screenshot approved by an admin) ---
 PRICE_BDT = int(_get("PRICE_BDT", "190"))
+# Price shown on the website pages.
+PRICE_DISPLAY = _get("PRICE_DISPLAY", "$9")
 PLAN_DAYS = int(_get("PLAN_DAYS", "30"))
 TRIAL_DAYS = int(_get("TRIAL_DAYS", "3"))
 BKASH_NUMBER = _get("BKASH_NUMBER", "01604555494")

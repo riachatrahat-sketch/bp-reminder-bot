@@ -156,7 +156,7 @@ footer{{padding:30px 0 40px;color:var(--mute);font-size:14px;border-top:1px soli
   <h2 style="text-align:center">Simple pricing</h2>
   <div class="card price">
     <span class="badge">{trial} days free</span>
-    <div class="amount">৳{price}<small> / {days} days</small></div>
+    <div class="amount">{config.PRICE_DISPLAY}<small> / month</small></div>
     <ul class="feat">
       <li>Text and voice reminders</li>
       <li>Reminders arrive right in your WhatsApp</li>
@@ -170,7 +170,7 @@ footer{{padding:30px 0 40px;color:var(--mute);font-size:14px;border-top:1px soli
 
 <section><div class="wrap">
   <h2>Questions</h2>
-  <details><summary>How do I pay after the trial?</summary><p>Type <b>pay</b> in the chat. Send ৳{price} with bKash {config.BKASH_METHOD} to {config.BKASH_NUMBER}, then send the payment screenshot in the same chat. We check it and activate your plan, and you get a confirmation in WhatsApp.</p></details>
+  <details><summary>How do I pay after the trial?</summary><p>Type <b>pay</b> in the chat and you'll get the bKash payment details. Pay, then send the payment screenshot in the same chat. We check it and activate your plan, and you get a confirmation in WhatsApp.</p></details>
   <details><summary>Do I need to install anything?</summary><p>No. Everything happens in your WhatsApp.</p></details>
   <details><summary>What happens when the trial ends?</summary><p>Reminders you already set still arrive. To set new ones, subscribe with bKash. Type <b>status</b> anytime to see your plan.</p></details>
 </div></section>
