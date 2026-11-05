@@ -24,6 +24,22 @@ log = logging.getLogger("bot")
 # can ever appear in the logs.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
+
+class _HideQueryStrings(logging.Filter):
+    """uvicorn's access log prints the full URL, including ?key=... secrets.
+    Cut everything after '?' before it is written."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple) and len(record.args) >= 3:
+            args = list(record.args)
+            if isinstance(args[2], str) and "?" in args[2]:
+                args[2] = args[2].split("?", 1)[0] + "?…"
+                record.args = tuple(args)
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_HideQueryStrings())
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     try:
