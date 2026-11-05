@@ -14,9 +14,9 @@ from collections import deque
 from contextlib import asynccontextmanager
 
 from fastapi import BackgroundTasks, FastAPI, Request, Response
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 
-from . import ai, billing, config, db, pages, reminders, scheduler, whatsapp
+from . import admin, ai, billing, config, db, pages, reminders, scheduler, whatsapp
 
 logging.basicConfig(
     level=logging.INFO,
@@ -142,6 +142,87 @@ async def admin_meta(key: str = "", fix: int = 0):
         result["subscribe"] = await whatsapp.subscribe_app_to_waba()
     result["subscribed_apps"] = await whatsapp.list_subscribed_apps()
     return result
+
+
+# --- Admin Dashboard (web) ---
+
+def _ip(request: Request) -> str:
+    # Render puts the visitor's IP first in X-Forwarded-For.
+    return (request.headers.get("x-forwarded-for") or "").split(",")[0].strip() or "?"
+
+
+def _is_admin(request: Request) -> bool:
+    return admin.session_ok(request.cookies.get(admin.COOKIE))
+
+
+def _to_admin(flash: str = "", tab: str = "") -> RedirectResponse:
+    q = "&".join(x for x in (f"tab={tab}" if tab else "", f"flash={flash}" if flash else "") if x)
+    return RedirectResponse("/admin" + ("?" + q if q else ""), status_code=303)
+
+
+@app.get("/admin", response_class=HTMLResponse)
+async def admin_home(request: Request, tab: str = "payments", flash: str = ""):
+    if not _is_admin(request):
+        return HTMLResponse(admin.login_page())
+    return HTMLResponse(await admin.dashboard(tab, flash))
+
+
+@app.post("/admin/login")
+async def admin_login(request: Request):
+    ip = _ip(request)
+    if admin.too_many_attempts(ip):
+        return HTMLResponse(admin.login_page("Too many wrong tries. Wait 15 minutes."), status_code=429)
+    password = admin.form(await request.body()).get("password", "")
+    if not admin.check_password(ip, password):
+        log.warning("Wrong admin password from %s", ip)
+        return HTMLResponse(admin.login_page("Wrong password."), status_code=401)
+    resp = _to_admin()
+    resp.set_cookie(admin.COOKIE, admin.make_session(), max_age=admin.SESSION_SECONDS,
+                    httponly=True, secure=True, samesite="strict")
+    return resp
+
+
+@app.post("/admin/logout")
+async def admin_logout():
+    resp = RedirectResponse("/admin", status_code=303)
+    resp.delete_cookie(admin.COOKIE)
+    return resp
+
+
+@app.get("/admin/payments/{payment_id}/image")
+async def admin_payment_image(request: Request, payment_id: int):
+    if not _is_admin(request):
+        return Response(status_code=403)
+    found = await db.payment_image(payment_id)
+    if not found:
+        return Response(status_code=404)
+    data, mime = found
+    return Response(content=data, media_type=mime, headers={"Cache-Control": "private, max-age=3600"})
+
+
+@app.post("/admin/payments/{payment_id}/{action}")
+async def admin_decide(request: Request, payment_id: int, action: str):
+    if not _is_admin(request):
+        return Response(status_code=403)
+    if action not in ("approve", "reject"):
+        return Response(status_code=404)
+    result = await billing.decide(payment_id, action == "approve", "dashboard")
+    if result is None:
+        return _to_admin("already")
+    if not result["user_told"]:
+        return _to_admin("not_told")
+    return _to_admin("approved" if action == "approve" else "rejected")
+
+
+@app.post("/admin/users/{phone}/language")
+async def admin_user_language(request: Request, phone: str):
+    if not _is_admin(request):
+        return Response(status_code=403)
+    lang = admin.form(await request.body()).get("lang", "")
+    if lang not in ("en", "bn"):
+        return Response(status_code=400)
+    await db.set_language("".join(ch for ch in phone if ch.isdigit()), lang)
+    return _to_admin("lang", "users")
 
 
 @app.get("/start", response_class=HTMLResponse)

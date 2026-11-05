@@ -355,3 +355,69 @@ async def decide_payment(payment_id: int, approve: bool, admin_phone: str, plan_
                 )
                 paid_until = (await cur.fetchone())["paid_until"]
             return {"user_phone": row["user_phone"], "paid_until": paid_until}
+
+
+# --- Admin dashboard ---
+
+async def dashboard_stats() -> dict:
+    async with await _connect() as conn:
+        cur = await conn.execute(
+            """
+            select
+              (select count(*) from public.users) as users,
+              (select count(*) from public.users where paid_until > now()) as pro,
+              (select count(*) from public.users
+                 where (paid_until is null or paid_until <= now()) and trial_ends_at > now()) as trial,
+              (select count(*) from public.users
+                 where (paid_until is null or paid_until <= now())
+                   and (trial_ends_at is null or trial_ends_at <= now())) as expired,
+              (select count(*) from public.payments where status = 'pending') as payments_pending,
+              (select coalesce(sum(amount_bdt), 0) from public.payments
+                 where status = 'approved' and decided_at > now() - interval '30 days') as revenue_30d,
+              (select count(*) from public.reminders where status = 'pending') as reminders_pending,
+              (select count(*) from public.reminders where status = 'sent') as reminders_sent
+            """
+        )
+        return await cur.fetchone()
+
+
+async def list_payments(status: str | None, limit: int = 50) -> list[dict]:
+    async with await _connect() as conn:
+        cur = await conn.execute(
+            """
+            select p.id, p.user_phone, p.amount_bdt, p.status, p.created_at, p.decided_at,
+                   p.decided_by, u.name, u.paid_until, u.trial_ends_at
+              from public.payments p join public.users u on u.phone = p.user_phone
+             where (%s::text is null and p.status <> 'pending') or p.status = %s::text
+             order by p.id desc limit %s
+            """,
+            (status, status, limit),
+        )
+        return await cur.fetchall()
+
+
+async def list_users(limit: int = 200) -> list[dict]:
+    async with await _connect() as conn:
+        cur = await conn.execute(
+            """
+            select u.phone, u.name, u.language, u.created_at, u.last_inbound_at,
+                   u.trial_ends_at, u.paid_until,
+                   (select count(*) from public.reminders r where r.user_phone = u.phone) as reminders
+              from public.users u
+             order by coalesce(u.last_inbound_at, u.created_at) desc
+             limit %s
+            """,
+            (limit,),
+        )
+        return await cur.fetchall()
+
+
+async def payment_image(payment_id: int) -> tuple[bytes, str] | None:
+    async with await _connect() as conn:
+        cur = await conn.execute(
+            "select image, image_mime from public.payments where id = %s", (payment_id,)
+        )
+        row = await cur.fetchone()
+        if not row or row["image"] is None:
+            return None
+        return bytes(row["image"]), row["image_mime"] or "image/jpeg"

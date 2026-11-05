@@ -251,23 +251,32 @@ async def handle_admin_button(admin_phone: str, button_id: str, lang: str) -> st
     if not is_admin(admin_phone):
         return t(lang, "admin_only")
     payment_id, approve = int(parts[2]), parts[1] == "approve"
-
-    decided = await db.decide_payment(payment_id, approve, admin_phone, config.PLAN_DAYS)
-    if decided is None:
+    result = await decide(payment_id, approve, admin_phone)
+    if result is None:
         return t(lang, "admin_already", id=payment_id)
+    if approve:
+        reply = t(lang, "admin_approved", id=payment_id, phone=result["user_phone"],
+                  until=reminders.format_time(result["paid_until"], lang))
+    else:
+        reply = t(lang, "admin_rejected", id=payment_id)
+    if not result["user_told"]:
+        reply += t(lang, "admin_user_not_told")
+    return reply
 
+
+async def decide(payment_id: int, approve: bool, decided_by: str) -> dict | None:
+    """Approve or reject a payment and tell the user. Used by both the WhatsApp
+    buttons and the web dashboard. Returns None if it was already handled."""
+    decided = await db.decide_payment(payment_id, approve, decided_by, config.PLAN_DAYS)
+    if decided is None:
+        return None
     user_phone = decided["user_phone"]
     customer = await db.get_user(user_phone)
     user_lang = reminders.reply_language(customer["language"] if customer else None)
     if approve:
         until_user = reminders.format_time(decided["paid_until"], user_lang)
         sent = await whatsapp.send_text(user_phone, t(user_lang, "approved", until=until_user))
-        reply = t(lang, "admin_approved", id=payment_id, phone=user_phone,
-                  until=reminders.format_time(decided["paid_until"], lang))
     else:
         sent = await whatsapp.send_text(user_phone, t(user_lang, "rejected"))
-        reply = t(lang, "admin_rejected", id=payment_id)
-    log.info("Payment #%s %s by %s", payment_id, "approved" if approve else "rejected", admin_phone)
-    if not sent.ok:
-        reply += t(lang, "admin_user_not_told")
-    return reply
+    log.info("Payment #%s %s by %s", payment_id, "approved" if approve else "rejected", decided_by)
+    return {**decided, "user_told": bool(sent.ok)}

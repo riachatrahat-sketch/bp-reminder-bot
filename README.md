@@ -36,4 +36,5 @@ BusinessPartner.Live-এর WhatsApp reminder bot (Remique-এর মতো)। 
 - User: `pay` → bKash Send Money ৳190 → screenshot পাঠায়
 - Admin (`ADMIN_PHONES`): screenshot + Approve / Reject button। Approve → ৩০ দিন Pro
 - Commands: `pay`, `status`, admin: `pending`
+- Web Admin Dashboard: `/admin` (password = `ADMIN_PASSWORD`): payment screenshot দেখে Approve / Reject, user ও plan তালিকা, ভাষা বদল
 - Settings: `PRICE_BDT`, `PLAN_DAYS`, `TRIAL_DAYS`, `BKASH_NUMBER`, `BKASH_METHOD`, `ADMIN_PHONES`, `PUBLIC_WHATSAPP_NUMBER`
