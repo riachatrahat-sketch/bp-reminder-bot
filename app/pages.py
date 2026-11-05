@@ -158,11 +158,10 @@ footer{{padding:30px 0 40px;color:var(--mute);font-size:14px;border-top:1px soli
     <span class="badge">{trial} days free</span>
     <div class="amount">{config.PRICE_DISPLAY}<small> / month</small></div>
     <ul class="feat">
+      <li>Never miss an important task</li>
       <li>Text and voice reminders</li>
-      <li>Reminders arrive right in your WhatsApp</li>
       <li>Instant confirmation of every reminder</li>
       <li>Done / 1 hour later / Tomorrow buttons</li>
-      <li>Pay with bKash. No card needed</li>
     </ul>
     <a class="btn" href="{wa}">💬 Start Free Trial on WhatsApp</a>
   </div>
