@@ -9,7 +9,7 @@ import hashlib
 import hmac
 import time
 from collections import defaultdict, deque
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from html import escape
 from urllib.parse import parse_qs
 
@@ -93,6 +93,16 @@ th{background:#eef5f0;font-size:12px;text-transform:uppercase;letter-spacing:.4p
 .tag{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700}
 .t-pro{background:#e3f6ec;color:var(--g)}.t-trial{background:#e8f0fe;color:#2456b3}.t-expired{background:#fde8e6;color:var(--red)}
 .t-admin{background:#f3e8ff;color:#6b2fb3}.t-approved{background:#e3f6ec;color:var(--g)}.t-rejected{background:#fde8e6;color:var(--red)}
+.pay.overdue{border:2px solid var(--red);background:#fff7f6}.pay.soon{border:2px solid var(--amber)}
+.t-warn{background:#fff3d6;color:var(--amber)}.t-superseded{background:#eef1ef;color:var(--mute)}
+details.rej{display:inline-block;vertical-align:top;margin-left:6px}details.rej summary{list-style:none;display:inline-block}
+details.rej summary::-webkit-details-marker{display:none}
+details.rej form{margin-top:10px;background:#fff7f6;border:1px solid #f3c7c1;border-radius:12px;padding:12px;max-width:420px}
+details.rej input{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;margin:6px 0 10px;font-size:14px}
+#live{position:fixed;right:18px;bottom:18px;background:var(--ink);color:#fff;border-radius:14px;padding:12px 16px;
+      box-shadow:0 10px 30px rgba(0,0,0,.25);display:none;z-index:9;max-width:320px}
+#live a{color:#7ee2a8;font-weight:700}
+.notif{margin-left:12px}
 .flash{background:#e3f6ec;border:1px solid #b9e6cc;border-radius:12px;padding:12px 14px;margin-top:18px}
 .flash.warn{background:#fff7e6;border-color:#f3d79c}
 .empty{background:var(--card);border:1px dashed var(--line);border-radius:14px;padding:22px;text-align:center;color:var(--mute)}
@@ -111,7 +121,8 @@ def _page(title: str, body: str, tab: str = "") -> str:
         links = [("payments", "Payments"), ("users", "Users")]
         nav = "<nav>" + "".join(
             f'<a href="/admin?tab={k}" class="{"on" if k == tab else ""}">{v}</a>' for k, v in links
-        ) + '<form class="inline" method="post" action="/admin/logout">' \
+        ) + '<button id="notif-btn" class="btn ghost sm notif" style="display:none">🔔 Turn on alerts</button>' \
+            '<form class="inline" method="post" action="/admin/logout">' \
             '<button class="btn ghost sm" style="margin-left:18px">Log out</button></form></nav>'
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
@@ -140,7 +151,17 @@ def _t(dt: datetime | None) -> str:
 def _by(who: str | None) -> str:
     if not who:
         return "–"
-    return "Dashboard" if who == "dashboard" else "WhatsApp " + escape(whatsapp.display(who))
+    if who == "dashboard":
+        return "Dashboard"
+    if not who.replace(".", "").isalnum():
+        return escape(who)  # e.g. "replaced by newer screenshot"
+    return "WhatsApp " + escape(whatsapp.display(who))
+
+
+def _dur(d: timedelta) -> str:
+    mins = int(d.total_seconds() // 60)
+    h, m = divmod(mins, 60)
+    return f"{h}h {m}m" if h else f"{m}m"
 
 
 def _plan_tag(row: dict) -> str:
@@ -182,29 +203,84 @@ async def dashboard(tab: str, flash: str = "") -> str:
         html += f'<div class="flash {kind}">{escape(msg)}</div>'
     html += f'<h1>Dashboard</h1><div class="stats">{body}</div>'
     html += await (_users_html() if tab == "users" else _payments_html())
-    return _page("BP Reminder Admin", html, tab or "payments")
+    html += _live_script(stats["payments_pending"])
+    title = f"({stats['payments_pending']}) BP Reminder Admin" if stats["payments_pending"] else "BP Reminder Admin"
+    return _page(title, html, tab or "payments")
+
+
+def _live_script(pending: int) -> str:
+    """Checks every 20 s for new payment screenshots: updates the tab title,
+    shows a pop-up, and (if allowed) a browser notification. Reloads the list
+    by itself unless you are typing a reject reason."""
+    return f"""
+<div id="live"></div>
+<script>
+(function(){{
+  var known = null, base = 'BP Reminder Admin';
+  var box = document.getElementById('live');
+  var btn = document.getElementById('notif-btn');
+  if (btn && 'Notification' in window) {{
+    btn.style.display = Notification.permission === 'granted' ? 'none' : '';
+    btn.onclick = function(){{ Notification.requestPermission().then(function(p){{ if(p==='granted') btn.style.display='none'; }}); }};
+  }}
+  function typing(){{ var a=document.activeElement; return a && (a.tagName==='INPUT' || a.tagName==='TEXTAREA'); }}
+  function tick(){{
+    fetch('/admin/api/summary', {{credentials:'same-origin', cache:'no-store'}})
+      .then(function(r){{ if(r.status===403){{ location.reload(); throw 0; }} return r.json(); }})
+      .then(function(d){{
+        document.title = (d.pending ? '(' + d.pending + ') ' : '') + base;
+        if (known !== null && d.newest_id > known) {{
+          var msg = '💳 New payment screenshot received (' + d.pending + ' waiting).';
+          box.innerHTML = msg + ' <a href="/admin">Show</a>'; box.style.display = 'block';
+          if ('Notification' in window && Notification.permission === 'granted') {{
+            new Notification('BP Reminder: new payment', {{ body: msg }});
+          }}
+          if (!typing() && location.search.indexOf('tab=users') < 0) setTimeout(function(){{ location.href='/admin'; }}, 4000);
+        }}
+        known = d.newest_id;
+      }}).catch(function(){{}});
+  }}
+  tick(); setInterval(tick, 20000);
+}})();
+</script>"""
 
 
 async def _payments_html() -> str:
-    pending = await db.list_payments("pending")
+    # Oldest first: the one closest to the 12-hour promise is on top.
+    pending = sorted(await db.list_payments("pending"), key=lambda p: p["id"])
     out = f"<h2>Waiting for review ({len(pending)})</h2>"
     if not pending:
         out += '<div class="empty">No payments waiting. 👍</div>'
     for p in pending:
         pid = p["id"]
-        out += f"""<div class="pay">
+        due = p["created_at"] + timedelta(hours=config.REVIEW_HOURS)
+        left = due - datetime.now(timezone.utc)
+        if left.total_seconds() <= 0:
+            timer = f'<span class="tag t-rejected">⚠️ Overdue by {_dur(-left)}</span>'
+            cls = " overdue"
+        elif left < timedelta(hours=2):
+            timer = f'<span class="tag t-warn">⏳ {_dur(left)} left</span>'
+            cls = " soon"
+        else:
+            timer = f'<span class="tag t-trial">⏳ {_dur(left)} left</span>'
+            cls = ""
+        out += f"""<div class="pay{cls}">
 <a href="/admin/payments/{pid}/image" target="_blank"><img src="/admin/payments/{pid}/image" alt="Payment screenshot #{pid}"></a>
 <div><dl>
 <dt>Payment</dt><dd><b>#{pid}</b></dd>
 <dt>From</dt><dd>{escape(p["name"] or "Unknown")} · {escape(whatsapp.display(p["user_phone"]))}</dd>
 <dt>Sent</dt><dd>{_t(p["created_at"])}</dd>
+<dt>Review by</dt><dd>{_t(due)} {timer}</dd>
 <dt>Expected</dt><dd>৳{p["amount_bdt"]} via bKash {escape(config.BKASH_METHOD)} to {escape(config.BKASH_NUMBER)}</dd>
 <dt>Current plan</dt><dd>{_plan_tag({"phone": p["user_phone"], "paid_until": p["paid_until"], "trial_ends_at": p["trial_ends_at"]})}</dd>
 </dl>
 <p style="color:var(--mute);margin:0 0 12px">Check bKash for this payment first. Approve adds {config.PLAN_DAYS} days.</p>
 <form class="inline" method="post" action="/admin/payments/{pid}/approve"><button class="btn">✅ Approve</button></form>
-<form class="inline" method="post" action="/admin/payments/{pid}/reject" onsubmit="return confirm('Reject payment #{pid}?')">
-<button class="btn red">❌ Reject</button></form>
+<details class="rej"><summary class="btn red">❌ Reject</summary>
+<form method="post" action="/admin/payments/{pid}/reject">
+<label>Reason (the user will see this, optional)
+<input name="reason" maxlength="300" placeholder="e.g. Amount does not match / No payment found in bKash"></label>
+<button class="btn red">Confirm reject #{pid}</button></form></details>
 </div></div>"""
 
     done = await db.list_payments(None, 30)
@@ -214,12 +290,12 @@ async def _payments_html() -> str:
     rows = "".join(
         f"<tr><td>#{p['id']}</td><td>{escape(p['name'] or '–')}<br><small>{escape(whatsapp.display(p['user_phone']))}</small></td>"
         f"<td>৳{p['amount_bdt']}</td><td><span class='tag t-{p['status']}'>{p['status'].title()}</span></td>"
-        f"<td>{_t(p['decided_at'])}</td><td>{_by(p['decided_by'])}</td>"
+        f"<td>{_t(p['decided_at'])}</td><td>{_by(p['decided_by'])}</td><td>{escape(p.get('reason') or '')}</td>"
         f"<td><a href='/admin/payments/{p['id']}/image' target='_blank'>View</a></td></tr>"
         for p in done
     )
     return out + ("<div class='scroll'><table><tr><th>#</th><th>User</th><th>Amount</th><th>Status</th>"
-                  f"<th>Decided</th><th>By</th><th>Screenshot</th></tr>{rows}</table></div>")
+                  f"<th>Decided</th><th>By</th><th>Reason</th><th>Screenshot</th></tr>{rows}</table></div>")
 
 
 async def _users_html() -> str:

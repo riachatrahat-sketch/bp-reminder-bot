@@ -189,6 +189,14 @@ async def admin_logout():
     return resp
 
 
+@app.get("/admin/api/summary")
+async def admin_summary(request: Request):
+    """Polled by the open dashboard every 20 s (pending count, newest id, overdue)."""
+    if not _is_admin(request):
+        return Response(status_code=403)
+    return await db.pending_summary()
+
+
 @app.get("/admin/payments/{payment_id}/image")
 async def admin_payment_image(request: Request, payment_id: int):
     if not _is_admin(request):
@@ -206,7 +214,8 @@ async def admin_decide(request: Request, payment_id: int, action: str):
         return Response(status_code=403)
     if action not in ("approve", "reject"):
         return Response(status_code=404)
-    result = await billing.decide(payment_id, action == "approve", "dashboard")
+    reason = admin.form(await request.body()).get("reason") if action == "reject" else None
+    result = await billing.decide(payment_id, action == "approve", "dashboard", reason)
     if result is None:
         return _to_admin("already")
     if not result["user_told"]:
@@ -365,7 +374,7 @@ async def _reply_to_text(user: dict, text: str, lang: str, just_welcomed: bool =
         reply = reminders.t(lang, "sorry")
     if reply and reply.startswith(reminders.INTENT_PREFIX):
         intent = reply.removeprefix(reminders.INTENT_PREFIX)
-        reply = billing.subscribe_message(lang) if intent == "subscribe" else billing.status_text(user, lang)
+        reply = billing.subscribe_message(lang, user) if intent == "subscribe" else billing.status_text(user, lang)
     elif reply and reply.startswith("✅"):
         reply += billing.ends_soon_note(user, lang)
     if reply:

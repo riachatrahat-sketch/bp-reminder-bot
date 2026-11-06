@@ -53,6 +53,8 @@ PRICE_BDT = int(_get("PRICE_BDT", "190"))
 PRICE_DISPLAY = _get("PRICE_DISPLAY", "$9")
 PLAN_DAYS = int(_get("PLAN_DAYS", "30"))
 TRIAL_DAYS = int(_get("TRIAL_DAYS", "3"))
+# Promise to the user: a payment screenshot is reviewed within this many hours.
+REVIEW_HOURS = int(_get("REVIEW_HOURS", "12"))
 BKASH_NUMBER = _get("BKASH_NUMBER", "01604555494")
 BKASH_METHOD = _get("BKASH_METHOD", "Send Money")  # Personal number -> "Send Money"
 # Admin numbers (comma-separated, with country code). They receive payment

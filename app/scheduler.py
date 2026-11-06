@@ -38,6 +38,11 @@ async def run_due() -> dict:
             stuck = await db.fail_stuck()
             if stuck:
                 log.warning("Marked %s stuck reminder(s) as failed", stuck)
+            try:
+                from . import billing  # local import: billing imports reminders/whatsapp too
+                await billing.review_followups()
+            except Exception:
+                log.exception("Payment review follow-up failed")
             due = await db.claim_due()
             for r in due:
                 ok = await _send_one(r)

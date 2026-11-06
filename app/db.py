@@ -91,6 +91,16 @@ async def migrate() -> None:
             """
         )
         await conn.execute("alter table public.payments enable row level security")
+        # 'superseded' = the user sent a newer screenshot before review (only the
+        # newest one is shown to admins, so nobody approves the same payment twice).
+        await conn.execute("alter table public.payments drop constraint if exists payments_status_check")
+        await conn.execute(
+            "alter table public.payments add constraint payments_status_check "
+            "check (status in ('pending', 'approved', 'rejected', 'superseded'))"
+        )
+        await conn.execute("alter table public.payments add column if not exists reason text")
+        await conn.execute("alter table public.payments add column if not exists admin_nudged_at timestamptz")
+        await conn.execute("alter table public.payments add column if not exists user_delay_sent_at timestamptz")
         # What the user tapped under a sent reminder: done / snooze_1h / tomorrow.
         await conn.execute("alter table public.reminders add column if not exists followup text")
         await conn.execute("alter table public.reminders add column if not exists followup_at timestamptz")
@@ -109,14 +119,17 @@ async def touch_user(phone: str, name: str | None) -> dict:
               set last_inbound_at = now(),
                   name = coalesce(excluded.name, public.users.name),
                   trial_ends_at = coalesce(public.users.trial_ends_at, excluded.trial_ends_at)
-            returning phone, language, welcomed_at, name, trial_ends_at, paid_until
+            returning phone, language, welcomed_at, name, trial_ends_at, paid_until,
+              (select max(p.created_at) from public.payments p
+                where p.user_phone = %s and p.status = 'pending') as pending_since
             """,
-            (phone, name, timedelta(days=config.TRIAL_DAYS)),
+            (phone, name, timedelta(days=config.TRIAL_DAYS), phone),
         )
         row = await cur.fetchone() or {}
         return {"phone": phone, "language": row.get("language"),
                 "welcomed": row.get("welcomed_at") is not None, "name": row.get("name"),
-                "trial_ends_at": row.get("trial_ends_at"), "paid_until": row.get("paid_until")}
+                "trial_ends_at": row.get("trial_ends_at"), "paid_until": row.get("paid_until"),
+                "pending_since": row.get("pending_since")}
 
 
 async def mark_welcomed(phone: str) -> None:
@@ -290,16 +303,29 @@ async def record_followup(reminder_id: int, phone: str, action: str) -> dict | N
 
 # --- Payments (bKash screenshot, approved by an admin) ---
 
-async def create_payment(phone: str, amount: int, image: bytes, mime: str) -> int:
+async def create_payment(phone: str, amount: int, image: bytes, mime: str) -> tuple[int, int]:
+    """Save a screenshot. An older screenshot from the same user that is still
+    waiting is marked 'superseded', so admins only ever see the newest one.
+    Returns (new payment id, how many older ones were replaced)."""
     async with await _connect() as conn:
-        cur = await conn.execute(
-            """
-            insert into public.payments (user_phone, amount_bdt, image, image_mime)
-            values (%s, %s, %s, %s) returning id
-            """,
-            (phone, amount, image, mime),
-        )
-        return int((await cur.fetchone())["id"])
+        async with conn.transaction():
+            cur = await conn.execute(
+                """
+                update public.payments set status = 'superseded', decided_at = now(),
+                       decided_by = 'replaced by newer screenshot'
+                 where user_phone = %s and status = 'pending'
+                """,
+                (phone,),
+            )
+            replaced = cur.rowcount
+            cur = await conn.execute(
+                """
+                insert into public.payments (user_phone, amount_bdt, image, image_mime)
+                values (%s, %s, %s, %s) returning id
+                """,
+                (phone, amount, image, mime),
+            )
+            return int((await cur.fetchone())["id"]), replaced
 
 
 async def get_payment(payment_id: int) -> dict | None:
@@ -324,7 +350,8 @@ async def pending_payment_ids(limit: int = 10) -> list[int]:
         return [r["id"] for r in await cur.fetchall()]
 
 
-async def decide_payment(payment_id: int, approve: bool, admin_phone: str, plan_days: int) -> dict | None:
+async def decide_payment(payment_id: int, approve: bool, admin_phone: str, plan_days: int,
+                         reason: str | None = None) -> dict | None:
     """pending -> approved/rejected, only once (a second tap returns None).
     Approving adds plan_days to the user's plan (from today, or from the
     current end date if they renew early)."""
@@ -333,11 +360,11 @@ async def decide_payment(payment_id: int, approve: bool, admin_phone: str, plan_
             cur = await conn.execute(
                 """
                 update public.payments
-                   set status = %s, decided_at = now(), decided_by = %s
+                   set status = %s, decided_at = now(), decided_by = %s, reason = %s
                  where id = %s and status = 'pending'
                 returning user_phone
                 """,
-                ("approved" if approve else "rejected", admin_phone, payment_id),
+                ("approved" if approve else "rejected", admin_phone, reason, payment_id),
             )
             row = await cur.fetchone()
             if row is None:
@@ -386,7 +413,7 @@ async def list_payments(status: str | None, limit: int = 50) -> list[dict]:
         cur = await conn.execute(
             """
             select p.id, p.user_phone, p.amount_bdt, p.status, p.created_at, p.decided_at,
-                   p.decided_by, u.name, u.paid_until, u.trial_ends_at
+                   p.decided_by, p.reason, u.name, u.paid_until, u.trial_ends_at
               from public.payments p join public.users u on u.phone = p.user_phone
              where (%s::text is null and p.status <> 'pending') or p.status = %s::text
              order by p.id desc limit %s
@@ -421,3 +448,49 @@ async def payment_image(payment_id: int) -> tuple[bytes, str] | None:
         if not row or row["image"] is None:
             return None
         return bytes(row["image"]), row["image_mime"] or "image/jpeg"
+
+
+async def pending_summary() -> dict:
+    """For the dashboard's live notification: how many are waiting, newest id,
+    and how many are past the review promise."""
+    async with await _connect() as conn:
+        cur = await conn.execute(
+            """
+            select count(*) as pending, coalesce(max(id), 0) as newest_id,
+                   count(*) filter (where created_at < now() - %s) as overdue
+              from public.payments where status = 'pending'
+            """,
+            (timedelta(hours=config.REVIEW_HOURS),),
+        )
+        return await cur.fetchone()
+
+
+async def payments_needing_admin_nudge(after: timedelta) -> list[dict]:
+    """Pending longer than `after` and the admins were not nudged yet (once only)."""
+    async with await _connect() as conn:
+        cur = await conn.execute(
+            """
+            update public.payments set admin_nudged_at = now()
+             where status = 'pending' and admin_nudged_at is null and created_at < now() - %s
+            returning id, user_phone, created_at
+            """,
+            (after,),
+        )
+        return await cur.fetchall()
+
+
+async def payments_past_promise(hours: int) -> list[dict]:
+    """Pending longer than the promise and the user was not told yet (once only)."""
+    async with await _connect() as conn:
+        cur = await conn.execute(
+            """
+            update public.payments p set user_delay_sent_at = now()
+              from public.users u
+             where u.phone = p.user_phone
+               and p.status = 'pending' and p.user_delay_sent_at is null
+               and p.created_at < now() - %s
+            returning p.id, p.user_phone, u.language
+            """,
+            (timedelta(hours=hours),),
+        )
+        return await cur.fetchall()

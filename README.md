@@ -38,3 +38,11 @@ BusinessPartner.Live-এর WhatsApp reminder bot (Remique-এর মতো)। 
 - Commands: `pay`, `status`, admin: `pending`
 - Web Admin Dashboard: `/admin` (password = `ADMIN_PASSWORD`): payment screenshot দেখে Approve / Reject, user ও plan তালিকা, ভাষা বদল
 - Settings: `PRICE_BDT`, `PLAN_DAYS`, `TRIAL_DAYS`, `BKASH_NUMBER`, `BKASH_METHOD`, `ADMIN_PHONES`, `PUBLIC_WHATSAPP_NUMBER`
+
+## Payment review flow (no conflicts)
+1. User sends screenshot → "access within 12 hours (by <time>)"; admins get it (WhatsApp + dashboard)
+2. While waiting, "pay"/buy/reminder messages show "being reviewed, no need to pay again"
+3. A second screenshot replaces the first (old one = superseded, admins only see the newest)
+4. 10 h: admins reminded once on WhatsApp · 12 h: user told once it's taking longer
+5. Approve / Reject (with optional reason) from the dashboard or WhatsApp. Only the first decision counts
+6. Dashboard: oldest first, time-left / overdue badges, live alerts every 20 s (`REVIEW_HOURS`, default 12)
